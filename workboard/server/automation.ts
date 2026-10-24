@@ -344,7 +344,8 @@ export async function tick(env: Env, now = Date.now(), dryRun = false) {
         );
       const result = await publishJob(env, w, j.id, input, w.schedule.mode);
       await env.WORKBOARD_DB.prepare(
-        "UPDATE content_jobs SET status=?,remote_json=?,updated_at=? WHERE id=?",
+        // A delivered job no longer carries the error of an earlier stopped attempt.
+        "UPDATE content_jobs SET status=?,remote_json=?,error=NULL,updated_at=? WHERE id=?",
       )
         .bind(
           w.schedule.mode === "publish" ? "published" : "drafted",
