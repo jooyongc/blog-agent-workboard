@@ -9,6 +9,8 @@ const USER_AGENT = "BlogAgentWorkboard/1.0 (https://blog-agent-workboard.pages.d
 export const COMMONS_REVIEWS_PER_SLOT = 3;
 /** Licenses that allow commercial reuse with attribution only: public domain, CC0, CC BY and CC BY-SA. */
 const FREE_LICENSE = /^(?:cc0|pd|cc-by(?:-sa)?-[1-4]\.[05](?:-[a-z]{2,})?)$/;
+/** "Korea" in Commons metadata also matches North Korea; those photos never illustrate a South Korea guide. */
+const NORTH_KOREA = /\b(?:north korea|dprk|pyongyang|kaesong|wonsan)\b|조선민주주의|평양|북한/i;
 const PLACES = ["Seoul", "Busan", "Jeju", "Incheon", "Gyeongju", "Daegu", "Daejeon", "Gwangju", "Jeonju", "Suwon", "Gangneung", "Sokcho", "Andong", "Yeosu"];
 export type CommonsCandidate = { photo: StockPhoto; source: string };
 type CommonsPage = {
@@ -48,7 +50,7 @@ export function commonsCandidate(page: CommonsPage, korean: (text: string) => bo
   if (!author && !["pd", "cc0"].includes(license)) return null;
   const name = page.title.replace(/^File:/, "").replace(/\.[a-z0-9]+$/i, "").replace(/_/g, " ").replace(/\s+/g, " ").trim();
   const context = `${name} ${plain(meta.ImageDescription?.value)} ${meta.Categories?.value || ""}`;
-  if (!korean(context)) return null;
+  if (!korean(context) || NORTH_KOREA.test(context)) return null;
   let source: URL;
   try {
     source = new URL(info.thumburl || "");

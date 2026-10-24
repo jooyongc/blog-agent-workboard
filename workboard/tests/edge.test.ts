@@ -2530,6 +2530,7 @@ test("only attributable, freely licensed, landscape Korean Commons photographs b
  assert.equal(commonsCandidate(commonsPage(5,{Categories:{value:"Tokyo"},ImageDescription:{value:"Izakaya"}}),(t)=>koreanMedia(t.replace(/Nogari alley \d+/,""))),null);
  const portrait=commonsPage(6);portrait.imageinfo[0].width=2000;portrait.imageinfo[0].height=3000;assert.equal(commonsCandidate(portrait,korean),null);
  assert.equal(commonsCandidate(commonsPage(7,{License:{value:"pd"},Artist:{value:""}}),korean)!.photo.license,"Public domain");
+ assert.equal(commonsCandidate(commonsPage(8,{Categories:{value:"Pyongyang|Restaurants in North Korea"},ImageDescription:{value:"Dried fish at a beer bar in Korea"}}),korean),null);
 });
 
 test("Claude plans each slot, Commons supplies real photos and Claude review approves them without image generation",async()=>{

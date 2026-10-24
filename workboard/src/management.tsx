@@ -1427,7 +1427,9 @@ export function AutomationFlow({ active }: Pick<Props, "active">) {
                                         ? "claude-haiku-4-5"
                                         : data?.orchestration?.worker_model),
                                   )
-                                : "서버 도구"}
+                                : agent === "photo_editor"
+                                  ? `Claude 연출 · ${modelLabel(data?.orchestration?.supervisor_model)} 검토`
+                                  : "서버 도구"}
                           </small>
                           <span>{status}</span>
                         </div>
