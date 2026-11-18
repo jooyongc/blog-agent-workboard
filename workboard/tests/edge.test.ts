@@ -91,6 +91,7 @@ function db() {
     "0014_media_imports.sql",
     "0015_model_settings.sql",
     "0016_media_settings.sql",
+    "0017_queue_indexes.sql",
   ])
     d.exec(
       fs.readFileSync(
@@ -1171,6 +1172,12 @@ test("publisher checks current article quality before any remote delivery", asyn
       },
     },
   };
+  // Every workflow has its job row; the queue only picks live jobs.
+  d.sqlite
+    .prepare(
+      "INSERT INTO content_jobs(id,site_id,slug,title,category,request_json,status,created_at,updated_at) VALUES('publisher-check','koreadecode','test-publisher','test','Culture','{}','queued',?,?)",
+    )
+    .run(now, now);
   d.sqlite
     .prepare(
       "INSERT INTO agent_workflows(job_id,topic_id,site_id,stage,status,payload_json,created_at,updated_at) VALUES(?,?,?,'publisher','pending',?,?,?)",
@@ -2239,6 +2246,61 @@ test("targeted edit sends the rejected pixels, meters a new receipt and never re
   return new Response(pixels,{headers:{"Content-Type":"image/png"}});
  };
  try{const repaired=await generatedPhoto(env,"koreabylocal","edit-image","Seoul neighborhoods",1);assert.equal(repaired.id,prefix+"v5-1-0");assert.equal(repaired.visual_review?.approved,true);await generatedPhoto(env,"koreabylocal","edit-image","Seoul neighborhoods",1);assert.equal(edits,1);assert.equal(audits,1);assert.equal((d.sqlite.prepare("SELECT count(*) n FROM ai_runs WHERE actual>0").get() as any).n,2);}finally{globalThis.fetch=original;}
+});
+
+test("a cancelled job, an archived workspace or a done job never holds the queue at one second",async()=>{
+ const {env,d}=environment();const {input,research}=supervisorFixture();
+ // The cancelled job keeps a retry_wait row whose provider window already passed.
+ stalledJob(d,"cancelled-wait","supervisor","retry_wait",{slug:input.slug,input,research,provider_retry_at:new Date(Date.now()-60000).toISOString()});
+ d.sqlite.prepare("UPDATE content_jobs SET status='cancelled' WHERE id='cancelled-wait'").run();
+ assert.equal(await nextWake(env),null);
+ const idle=await advanceHarness(env) as any;assert.equal(idle.worked,false);assert.equal(idle.waiting,false);
+ // An archived workspace keeps a pending row; the registry refuses it, so must the queue.
+ stalledJob(d,"archived-pending","writer","pending",{slug:"archived",input,research});
+ d.sqlite.prepare("UPDATE workspace_records SET disabled=1 WHERE site_id='koreadecode'").run();
+ assert.equal(await nextWake(env),null);
+ const archived=await advanceHarness(env) as any;assert.equal(archived.worked,false);assert.equal(archived.waiting,false);
+ assert.equal((d.sqlite.prepare("SELECT status FROM agent_workflows WHERE job_id='archived-pending'").get() as any).status,"pending");
+ assert.equal((await controlRoom(env)).length,0);
+});
+
+test("a retry wait with no readable due time resumes instead of stranding the chain",async()=>{
+ const {env,d}=environment();const {input,research}=supervisorFixture();
+ stalledJob(d,"broken-wait","supervisor","retry_wait",{slug:input.slug,input,research});
+ assert.equal(await nextWake(env),1);
+ await recoverWorkflows(env);
+ assert.equal((d.sqlite.prepare("SELECT status FROM agent_workflows WHERE job_id='broken-wait'").get() as any).status,"pending");
+ d.sqlite.prepare("UPDATE agent_workflows SET status='retry_wait',payload_json=? WHERE job_id='broken-wait'").run(JSON.stringify({slug:input.slug,input,research,provider_retry_at:"not-a-date"}));
+ assert.equal(await nextWake(env),1);
+ await recoverWorkflows(env);
+ assert.equal((d.sqlite.prepare("SELECT status FROM agent_workflows WHERE job_id='broken-wait'").get() as any).status,"pending");
+});
+
+test("cancelling a job settles its workflow so nothing wakes for it",async()=>{
+ const {env,d}=environment();
+ stalledJob(d,"cancel-me","supervisor","failed",{slug:"cancel-me"});
+ const res=await request("jobs/cancel",env,{method:"POST",body:JSON.stringify({id:"cancel-me",site_id:"koreadecode"})});
+ assert.equal(res.status,200);
+ assert.equal((d.sqlite.prepare("SELECT status FROM content_jobs WHERE id='cancel-me'").get() as any).status,"cancelled");
+ assert.equal((d.sqlite.prepare("SELECT status FROM agent_workflows WHERE job_id='cancel-me'").get() as any).status,"cancelled");
+ assert.equal(await nextWake(env),null);
+ assert.equal((await controlRoom(env)).length,0);
+ await recoverWorkflows(env);
+ assert.equal((d.sqlite.prepare("SELECT status FROM agent_workflows WHERE job_id='cancel-me'").get() as any).status,"cancelled");
+ const again=await request("jobs/cancel",env,{method:"POST",body:JSON.stringify({id:"cancel-me",site_id:"koreadecode"})});
+ assert.equal(again.status,409);
+});
+
+test("queue indexes keep a wake from walking whole tables",async()=>{
+ const {d}=environment();
+ const names=new Set((d.sqlite.prepare("SELECT name FROM sqlite_master WHERE type='index'").all() as any[]).map((r:any)=>r.name));
+ for(const name of ["agent_steps_status_started","agent_steps_job_agent_started","agent_workflows_status_updated","agent_workflows_status_lease","ai_runs_article_created","ai_runs_month","ai_runs_week","creative_requests_site_kind_status_created"])assert.ok(names.has(name),name);
+ const plan=(sql:string)=>((d.sqlite.prepare("EXPLAIN QUERY PLAN "+sql).all() as any[]).map((r:any)=>r.detail).join(" | "));
+ assert.match(plan("SELECT job_id FROM agent_workflows WHERE status='pending'"),/USING (COVERING )?INDEX/);
+ assert.match(plan("SELECT job_id,site_id,stage,payload_json FROM agent_workflows WHERE status='running' AND lease_until<'x'"),/USING (COVERING )?INDEX/);
+ assert.match(plan("SELECT started_at FROM agent_steps WHERE job_id='x' AND agent='writer' ORDER BY started_at DESC LIMIT 1"),/USING (COVERING )?INDEX/);
+ assert.match(plan("SELECT COUNT(*) FROM ai_runs WHERE article_key='a/b' AND created_at>=''"),/USING (COVERING )?INDEX/);
+ assert.match(plan("SELECT id FROM creative_requests WHERE site_id='x' AND kind='image' AND status='complete' ORDER BY created_at DESC LIMIT 1"),/USING (COVERING )?INDEX/);
 });
 
 test("provider backoff does not hold other channels and wakes itself without an open browser",async()=>{

@@ -6,7 +6,7 @@ import {mediaSettings} from "./media-settings";
 import { importLicensedMedia } from "./media-import";
 import type { Env } from "./env";
 import type { DraftInput } from "../shared/types";
-import { workspace, readiness } from "./registry";
+import { workspace, readiness, runnableSite } from "./registry";
 import { research } from "./strategy";
 import { generate } from "./ai";
 import { generatedImagesReady } from "./generated-media";
@@ -242,7 +242,7 @@ function wipResearchValid(notes: Record<string, string> | undefined) {
 }
 export async function recoverWorkflows(env: Env, now = Date.now()) {
   const tasks = await env.WORKBOARD_DB.prepare(
-    "SELECT job_id,site_id,stage,status,error,payload_json FROM agent_workflows WHERE status IN ('failed','budget_wait','retry_wait','media_wait') AND site_id NOT IN (SELECT site_id FROM workspace_records WHERE json_extract(config_json,'$.schedule.owner')='aside') AND EXISTS(SELECT 1 FROM content_jobs c WHERE c.id=agent_workflows.job_id AND c.status NOT IN ('cancelled','published','drafted')) ORDER BY updated_at LIMIT 100",
+    `SELECT job_id,site_id,stage,status,error,payload_json FROM agent_workflows WHERE status IN ('failed','budget_wait','retry_wait','media_wait') AND ${runnableSite()} AND EXISTS(SELECT 1 FROM content_jobs c WHERE c.id=agent_workflows.job_id AND c.status NOT IN ('cancelled','published','drafted')) ORDER BY updated_at LIMIT 100`,
   ).all<{
     job_id: string;
     site_id: string;
@@ -358,8 +358,12 @@ export async function recoverWorkflows(env: Env, now = Date.now()) {
           .run();
       }
     }
-    if (task.status === "retry_wait")
-      resume = Date.parse(payload.provider_retry_at) <= now;
+    if (task.status === "retry_wait") {
+      // A wait the checkpoint never stamped, or stamped unreadably, is due now:
+      // leaving it alone would strand the chain while the queue keeps waking for it.
+      const due = Date.parse(payload.provider_retry_at);
+      resume = !Number.isFinite(due) || due <= now;
+    }
     if (
       task.status === "failed" &&
       ["supervisor", "editor"].includes(stage) &&
@@ -458,7 +462,7 @@ export async function recoverWorkflows(env: Env, now = Date.now()) {
 
 export async function enqueueApproved(env: Env) {
   const topics = await env.WORKBOARD_DB.prepare(
-    "SELECT t.id,t.site_id,t.title,t.category FROM topic_ideas t WHERE t.status='approved' AND NOT EXISTS(SELECT 1 FROM agent_workflows f WHERE f.topic_id=t.id) ORDER BY t.created_at LIMIT 5",
+    `SELECT t.id,t.site_id,t.title,t.category FROM topic_ideas t WHERE t.status='approved' AND NOT EXISTS(SELECT 1 FROM agent_workflows f WHERE f.topic_id=t.id) AND ${runnableSite("t.")} ORDER BY t.created_at LIMIT 5`,
   ).all<{ id: string; site_id: string; title: string; category: string }>();
   for (const t of topics.results) {
     if ((await workspace(env, t.site_id)).schedule.owner === "aside") continue;
@@ -556,7 +560,7 @@ export async function advanceHarness(env: Env) {
   await expireLeases(env);
   await recoverWorkflows(env);
   const reconnect = await env.WORKBOARD_DB.prepare(
-    "SELECT job_id,site_id,stage,error,payload_json FROM agent_workflows WHERE status IN ('failed','media_wait') AND stage IN ('photo_editor','publisher') AND EXISTS(SELECT 1 FROM content_jobs c WHERE c.id=agent_workflows.job_id AND c.status NOT IN ('cancelled','published','drafted'))",
+    `SELECT job_id,site_id,stage,error,payload_json FROM agent_workflows WHERE status IN ('failed','media_wait') AND stage IN ('photo_editor','publisher') AND ${runnableSite()} AND EXISTS(SELECT 1 FROM content_jobs c WHERE c.id=agent_workflows.job_id AND c.status NOT IN ('cancelled','published','drafted'))`,
   ).all<{
     job_id: string;
     site_id: string;
@@ -583,7 +587,7 @@ export async function advanceHarness(env: Env) {
   await enqueueApproved(env);
   if (env.MEDIA_POLICY === "adobe-generated" && generatedImagesReady(env)) {
     const outdated = await env.WORKBOARD_DB.prepare(
-      "SELECT job_id,payload_json FROM agent_workflows WHERE status='pending' AND stage IN ('verifier','supervisor','publisher')",
+      `SELECT job_id,payload_json FROM agent_workflows WHERE status='pending' AND stage IN ('verifier','supervisor','publisher') AND ${runnableSite()} AND EXISTS(SELECT 1 FROM content_jobs c WHERE c.id=agent_workflows.job_id AND c.status NOT IN ('cancelled','published','drafted'))`,
     ).all<{ job_id: string; payload_json: string }>();
     for (const row of outdated.results) {
       const payload = JSON.parse(row.payload_json);
@@ -608,7 +612,7 @@ export async function advanceHarness(env: Env) {
     }
   }
   const task = await env.WORKBOARD_DB.prepare(
-    "SELECT * FROM agent_workflows WHERE status='pending' AND site_id NOT IN (SELECT site_id FROM workspace_records WHERE json_extract(config_json,'$.schedule.owner')='aside') ORDER BY updated_at LIMIT 1",
+    `SELECT * FROM agent_workflows WHERE status='pending' AND ${runnableSite()} AND EXISTS(SELECT 1 FROM content_jobs c WHERE c.id=agent_workflows.job_id AND c.status NOT IN ('cancelled','published','drafted')) ORDER BY updated_at LIMIT 1`,
   ).first<{
     job_id: string;
     topic_id: string;

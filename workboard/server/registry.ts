@@ -1,6 +1,18 @@
 import type { Workspace } from "../shared/types";
 import type { Env } from "./env";
 import { HttpError } from "./http";
+/**
+ * One SQL predicate for "a site the background harness may run for".
+ *
+ * `workspace()` refuses an archived workspace (disabled=1) and a site published
+ * by Aside owns its own queue. The queue wake time, the task pick and every
+ * recovery query must use this same predicate: when they disagree, a row that
+ * one of them skips keeps the other returning "run now" and the queue loops.
+ * Pass the table alias the outer query uses ("f." for agent_workflows f).
+ */
+export function runnableSite(alias = "") {
+  return `${alias}site_id NOT IN (SELECT site_id FROM workspace_records WHERE disabled=1 OR json_extract(config_json,'$.schedule.owner')='aside')`;
+}
 export async function listWorkspaces(env: Env) {
   const r = await env.WORKBOARD_DB.prepare(
     "SELECT config_json FROM workspace_records WHERE disabled=0 ORDER BY rowid",

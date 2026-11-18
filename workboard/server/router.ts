@@ -663,10 +663,19 @@ export async function onRequest({
     if (route === "jobs/cancel" && method === "POST") {
       const i = await body<{ id: string; site_id: string }>(request);
       await workspace(env, i.site_id);
-      await env.WORKBOARD_DB.prepare(
-        "UPDATE content_jobs SET status='cancelled' WHERE id=? AND site_id=? AND status IN ('review','ready','queued')",
+      const now = new Date().toISOString();
+      const cancelled = await env.WORKBOARD_DB.prepare(
+        "UPDATE content_jobs SET status='cancelled',updated_at=? WHERE id=? AND site_id=? AND status IN ('review','ready','queued')",
       )
-        .bind(i.id, i.site_id)
+        .bind(now, i.id, i.site_id)
+        .run();
+      if (!cancelled.meta.changes)
+        throw new HttpError(409, "취소할 수 있는 검토·대기 작업이 아닙니다.");
+      // A cancelled job must not stay in a state the harness wakes for.
+      await env.WORKBOARD_DB.prepare(
+        "UPDATE agent_workflows SET status='cancelled',error=NULL,lease_until=NULL,updated_at=? WHERE job_id=? AND site_id=? AND status NOT IN ('complete','cancelled')",
+      )
+        .bind(now, i.id, i.site_id)
         .run();
       return json({ ok: true });
     }
