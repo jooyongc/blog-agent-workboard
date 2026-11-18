@@ -19,7 +19,9 @@ import { workerModel, reviewModel, editorModel } from "../server/model";
 import { getPosts } from "../server/content";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { DatabaseSync } from "node:sqlite";
+import { pgDatabase, seedFromSqlite } from "./pg";
+import { inlineParams, supabaseDatabase } from "../server/db";
 import { makeSession, verifySession } from "../server/auth";
 import { onRequest } from "../server/router";
 import { renderMarkdown, draftPayload, validateDraft } from "../server/content";
@@ -46,87 +48,22 @@ import { approvedMedia, koreanMedia, stockPhotos, insertStockPhotos, tagMatches 
 import { creativeAsset, PendingMedia } from "../server/firefly";
 import { verifyGenerated } from "../server/automation";
 import { plainEvidence, reconcileSources } from "../server/strategy";
-function db() {
+/** A fresh D1 database after every migration, the source of each test schema's seed rows. */
+function sqliteSeed() {
   const d = new DatabaseSync(":memory:");
-  d.exec(
-    fs.readFileSync(
-      new URL("../migrations/0001_workboard.sql", import.meta.url),
-      "utf8",
-    ),
-  );
-  d.exec(
-    fs.readFileSync(
-      new URL(
-        "../migrations/0002_workspaces_and_automation.sql",
-        import.meta.url,
-      ),
-      "utf8",
-    ),
-  );
-  d.exec(
-    fs.readFileSync(
-      new URL(
-        "../migrations/0003_oauth_media_measurement.sql",
-        import.meta.url,
-      ),
-      "utf8",
-    ),
-  );
-  d.exec(
-    fs.readFileSync(
-      new URL("../migrations/0004_direction_assistant.sql", import.meta.url),
-      "utf8",
-    ),
-  );
-  for (const name of [
-    "0005_stock_images.sql",
-    "0006_agent_harness.sql",
-    "0007_firefly_jobs.sql",
-    "0008_media_library.sql",
-    "0009_budget_settings.sql",
-    "0010_workspace_budgets.sql",
-    "0011_supervisor_model.sql",
-    "0012_research_primary_sources.sql",
-    "0013_media_wait.sql",
-    "0014_media_imports.sql",
-    "0015_model_settings.sql",
-    "0016_media_settings.sql",
-    "0017_queue_indexes.sql",
-  ])
-    d.exec(
-      fs.readFileSync(
-        new URL("../migrations/" + name, import.meta.url),
-        "utf8",
-      ),
-    );
+  for (const name of fs.readdirSync(new URL("../migrations/", import.meta.url)).filter((f) => f.endsWith(".sql")).sort())
+    d.exec(fs.readFileSync(new URL("../migrations/" + name, import.meta.url), "utf8"));
   d.exec("UPDATE workspace_budget_settings SET monthly=10,weekly=2,article=0.5,revision=1 WHERE site_id<>'workboard-diagnostic'");
   // Earlier tests describe the generate-only pipeline; Claude-first defaults are covered by their own tests.
   d.exec(`INSERT INTO media_settings(id,sources,art_direction,image_model,corrective_image_model,updated_at) VALUES(1,'["generate"]',0,'gemini-3.1-flash-image','gemini-3.1-flash-image','now')`);
-  return {
-    sqlite: d,
-    binding: {
-      prepare(sql: string) {
-        let args: SQLInputValue[] = [];
-        const s = d.prepare(sql);
-        return {
-          bind(...a: SQLInputValue[]) {
-            args = a;
-            return this;
-          },
-          async first() {
-            return s.get(...args) ?? null;
-          },
-          async all() {
-            return { results: s.all(...args) };
-          },
-          async run() {
-            const r = s.run(...args);
-            return { success: true, meta: { changes: Number(r.changes) } };
-          },
-        };
-      },
-    } as unknown as D1Database,
-  };
+  const tables: Record<string, Record<string, unknown>[]> = {};
+  for (const { name } of d.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name<>'d1_migrations'").all() as { name: string }[])
+    tables[name] = d.prepare(name === "workspace_records" ? `SELECT *,rowid AS position FROM ${name}` : `SELECT * FROM ${name}`).all() as Record<string, unknown>[];
+  return tables;
+}
+seedFromSqlite(sqliteSeed());
+function db() {
+  return pgDatabase();
 }
 const LEGACY_MEDIA: MediaSettings = { sources: ["generate"], art_direction: false, image_model: "gemini-3.1-flash-image", corrective_image_model: "gemini-3.1-flash-image" };
 function environment() {
@@ -2081,7 +2018,7 @@ test("recovery never hides an earlier unknown charge, never overwrites an operat
  // Legacy checkpoints keep the retry they already spent.
  ({env,d,key}=make());
  d.sqlite.prepare("INSERT INTO ai_runs(id,article_key,month,week,reserved,actual,status,created_at) VALUES('known',?,'2026-10','x',0.1,0.1,'failed','2026-10-10T00:00:01Z')").run(key);
- d.sqlite.prepare("UPDATE agent_workflows SET payload_json=json_set(payload_json,'$.format_retries',1)").run();
+ d.sqlite.prepare("UPDATE agent_workflows SET payload_json=jsonb_set(payload_json::jsonb,'{format_retries}','1')::text").run();
  await recoverWorkflows(env);assert.equal(status(d),"failed");
  // Otherwise one visible repeat.
  ({env,d,key}=make());
@@ -2094,7 +2031,7 @@ test("recovery never hides an earlier unknown charge, never overwrites an operat
 
 test("Aside-owned workspaces are never resumed by Cloudflare recovery",async()=>{
  const {env,d}=environment();
- d.sqlite.prepare("UPDATE workspace_records SET config_json=json_set(config_json,'$.schedule.owner','aside') WHERE site_id='korea-buy-list'").run();
+ d.sqlite.prepare("UPDATE workspace_records SET config_json=jsonb_set(config_json::jsonb,'{schedule,owner}','\"aside\"')::text WHERE site_id='korea-buy-list'").run();
  stalledJob(d,"aside-job","editor","failed",{slug:"aside-slug"},"korea-buy-list","AI 답변이 완결되지 않았습니다. 출력 복구가 필요합니다.");
  await recoverWorkflows(env);
  assert.equal((d.sqlite.prepare("SELECT status FROM agent_workflows").get() as any).status,"failed");
@@ -2293,14 +2230,14 @@ test("cancelling a job settles its workflow so nothing wakes for it",async()=>{
 
 test("queue indexes keep a wake from walking whole tables",async()=>{
  const {d}=environment();
- const names=new Set((d.sqlite.prepare("SELECT name FROM sqlite_master WHERE type='index'").all() as any[]).map((r:any)=>r.name));
+ const names=new Set((d.sqlite.prepare("SELECT indexname AS name FROM pg_indexes WHERE schemaname=current_schema()").all() as any[]).map((r:any)=>r.name));
  for(const name of ["agent_steps_status_started","agent_steps_job_agent_started","agent_workflows_status_updated","agent_workflows_status_lease","ai_runs_article_created","ai_runs_month","ai_runs_week","creative_requests_site_kind_status_created"])assert.ok(names.has(name),name);
- const plan=(sql:string)=>((d.sqlite.prepare("EXPLAIN QUERY PLAN "+sql).all() as any[]).map((r:any)=>r.detail).join(" | "));
- assert.match(plan("SELECT job_id FROM agent_workflows WHERE status='pending'"),/USING (COVERING )?INDEX/);
- assert.match(plan("SELECT job_id,site_id,stage,payload_json FROM agent_workflows WHERE status='running' AND lease_until<'x'"),/USING (COVERING )?INDEX/);
- assert.match(plan("SELECT started_at FROM agent_steps WHERE job_id='x' AND agent='writer' ORDER BY started_at DESC LIMIT 1"),/USING (COVERING )?INDEX/);
- assert.match(plan("SELECT COUNT(*) FROM ai_runs WHERE article_key='a/b' AND created_at>=''"),/USING (COVERING )?INDEX/);
- assert.match(plan("SELECT id FROM creative_requests WHERE site_id='x' AND kind='image' AND status='complete' ORDER BY created_at DESC LIMIT 1"),/USING (COVERING )?INDEX/);
+ const plan=(sql:string)=>d.sqlite.explain(sql);
+ assert.match(plan("SELECT job_id FROM agent_workflows WHERE status='pending'"),/Index (Only )?Scan|Bitmap Index Scan/);
+ assert.match(plan("SELECT job_id,site_id,stage,payload_json FROM agent_workflows WHERE status='running' AND lease_until<'x'"),/Index (Only )?Scan|Bitmap Index Scan/);
+ assert.match(plan("SELECT started_at FROM agent_steps WHERE job_id='x' AND agent='writer' ORDER BY started_at DESC LIMIT 1"),/Index (Only )?Scan|Bitmap Index Scan/);
+ assert.match(plan("SELECT COUNT(*) FROM ai_runs WHERE article_key='a/b' AND created_at>=''"),/Index (Only )?Scan|Bitmap Index Scan/);
+ assert.match(plan("SELECT id FROM creative_requests WHERE site_id='x' AND kind='image' AND status='complete' ORDER BY created_at DESC LIMIT 1"),/Index (Only )?Scan|Bitmap Index Scan/);
 });
 
 test("provider backoff does not hold other channels and wakes itself without an open browser",async()=>{
@@ -2615,4 +2552,31 @@ test("media settings default to Claude-first, validate choices and check image m
   assert.deepEqual(catalog.image_models.filter((m:any)=>m.available).map((m:any)=>m.id),["gemini-nano-banana-2.1","gemini-3-pro-image"]);assert.deepEqual(catalog.media,commonsOnly);
   const saved=await request("media-settings",fresh.env,{method:"PUT",body:JSON.stringify(DEFAULT_MEDIA_SETTINGS)});assert.equal(saved.status,200);assert.deepEqual(await mediaSettings(fresh.env),DEFAULT_MEDIA_SETTINGS);
  }finally{globalThis.fetch=before;}
+});
+
+test("the Supabase adapter inlines values safely and never repeats a write",async()=>{
+ assert.equal(inlineParams("SELECT ? AS a, '?' AS b, \"x?\" AS c, ? AS d",["it's",-3]),"SELECT 'it''s' AS a, '?' AS b, \"x?\" AS c, (-3) AS d");
+ assert.equal(inlineParams("INSERT INTO t VALUES(?,?,?,?)",[null,true,new Uint8Array([1,255]),"a\\b"]),"INSERT INTO t VALUES(NULL,1,'\\x01ff'::bytea,'a\\b')");
+ assert.throws(()=>inlineParams("SELECT ?",[]),/인자가 부족/);assert.throws(()=>inlineParams("SELECT 1",[1]),/인자 수/);
+ const calls:any[]=[];let fail=true;
+ const db=supabaseDatabase("https://x.supabase.co","sb_secret_test",async(url,init)=>{calls.push({url,init});if(fail){fail=false;throw new Error("socket hang up");}return Response.json({rows:[{n:1}],changes:0});});
+ assert.deepEqual(await db.prepare("SELECT ? AS n").bind(1).first(),{n:1});assert.equal(calls.length,2);
+ assert.equal(calls[0].url,"https://x.supabase.co/rest/v1/rpc/blogwb_exec");assert.equal(calls[0].init.headers.apikey,"sb_secret_test");assert.equal(calls[0].init.headers.Authorization,undefined);
+ assert.deepEqual(JSON.parse(calls[0].init.body),{q:"SELECT 1 AS n",returning_rows:false});
+ const writes:any[]=[];const once=supabaseDatabase("https://x.supabase.co","eyJlegacy",async(_u,init)=>{writes.push(init);throw new Error("socket hang up");});
+ await assert.rejects(()=>once.prepare("UPDATE t SET a=?").bind(1).run(),/DB 연결에 실패/);assert.equal(writes.length,1);assert.equal(writes[0].headers.Authorization,"Bearer eyJlegacy");
+ const guarded=supabaseDatabase("https://x.supabase.co","k",async()=>Response.json({code:"P0001",message:"monthly_budget_exceeded"},{status:400}));
+ await assert.rejects(()=>guarded.prepare("INSERT INTO ai_runs(id) VALUES(?) RETURNING id").bind("r").run(),/DB_ERROR 400 P0001: monthly_budget_exceeded/);
+});
+
+test("Postgres enforces the per-workspace budget caps and serialises reservations",async()=>{
+ const {env,d}=environment();
+ d.sqlite.exec("UPDATE workspace_budget_settings SET monthly=1,weekly=1,article=0.5 WHERE site_id='koreabylocal'");
+ const insert="INSERT INTO ai_runs(id,article_key,month,week,reserved,status,created_at,model) VALUES(?,?,?,?,?,'running','now','m')";
+ await env.WORKBOARD_DB.prepare(insert).bind("a","koreabylocal/x","2026-11","1","0.4").run();
+ await assert.rejects(()=>env.WORKBOARD_DB.prepare(insert).bind("b","koreabylocal/x","2026-11","1",0.2).run(),/article_budget_exceeded/);
+ await env.WORKBOARD_DB.prepare(insert).bind("c","koreabylocal/y","2026-11","1",0.5).run();
+ await assert.rejects(()=>env.WORKBOARD_DB.prepare(insert).bind("d","koreabylocal/z","2026-11","1",0.2).run(),/(weekly|monthly)_budget_exceeded/);
+ await assert.rejects(()=>env.WORKBOARD_DB.prepare(insert).bind("e","nowhere/z","2026-11","1",0.1).run(),/workspace_budget_missing/);
+ assert.equal((d.sqlite.prepare("SELECT COUNT(*) AS n FROM ai_runs").get() as any).n,2);
 });

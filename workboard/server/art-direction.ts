@@ -71,7 +71,7 @@ export async function slotPlan(
       run_id: result.run_id,
     };
     await env.WORKBOARD_DB.prepare(
-      "INSERT OR IGNORE INTO creative_requests(id,site_id,kind,prompt,status,result_json,created_at,updated_at) VALUES(?,?,'art_direction',?,'complete',?,?,?)",
+      "INSERT INTO creative_requests(id,site_id,kind,prompt,status,result_json,created_at,updated_at) VALUES(?,?,'art_direction',?,'complete',?,?,?) ON CONFLICT DO NOTHING",
     )
       .bind(id, site, briefScene(brief, slot), JSON.stringify(plan), now, now)
       .run();
@@ -80,7 +80,7 @@ export async function slotPlan(
     // A limit or provider pause must stop the role; any other miss falls back to the template scene.
     if (e instanceof BudgetWait || e instanceof ProviderWait) throw e;
     await env.WORKBOARD_DB.prepare(
-      "INSERT OR IGNORE INTO creative_requests(id,site_id,kind,prompt,status,error,created_at,updated_at) VALUES(?,?,'art_direction',?,'failed',?,?,?)",
+      "INSERT INTO creative_requests(id,site_id,kind,prompt,status,error,created_at,updated_at) VALUES(?,?,'art_direction',?,'failed',?,?,?) ON CONFLICT DO NOTHING",
     )
       .bind(id, site, briefScene(brief, slot), String(e instanceof Error ? e.message : e).slice(0, 200), now, now)
       .run();

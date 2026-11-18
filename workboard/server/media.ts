@@ -436,12 +436,13 @@ export async function mediaResponse(env: Env, path: string) {
   if (!/^[a-z0-9-]+\/[a-z0-9-]+\/(en|ja|zh-hans)\/[0-3]\.jpg$/.test(path))
     throw new HttpError(404, "이미지를 찾지 못했습니다.");
   const row = await env.WORKBOARD_DB.prepare(
-    "SELECT data,mime FROM media_assets WHERE asset_key=? AND data IS NOT NULL",
+    "SELECT encode(data,'base64') AS data,mime FROM media_assets WHERE asset_key=? AND data IS NOT NULL",
   )
     .bind(path)
-    .first<{ data: number[]; mime: string }>();
+    .first<{ data: string; mime: string }>();
   if (!row) throw new HttpError(404, "이미지를 찾지 못했습니다.");
-  return new Response(new Uint8Array(row.data), {
+  // Postgres base64 output is wrapped every 76 characters.
+  return new Response(Uint8Array.from(atob(row.data.replace(/\s/g, "")), (c) => c.charCodeAt(0)), {
     headers: {
       "Content-Type": row.mime,
       "Cache-Control": "public,max-age=31536000,immutable",

@@ -1,6 +1,6 @@
 # Workboard agent harness
 
-The user approves an idea in /topics. Only approved topic_ideas become workflows. D1 agent_workflows has a unique topic_id, stage payload checkpoints and leases; agent_steps stores individual agent execution records. The scheduler Worker is woken immediately by the authenticated approval route and periodically recovers pending work. Each Pages request executes one role, persists its output, then releases the next role.
+The user approves an idea in /topics. Only approved topic_ideas become workflows. agent_workflows has a unique topic_id, stage payload checkpoints and leases; agent_steps stores individual agent execution records. The scheduler Worker is woken immediately by the authenticated approval route and periodically recovers pending work. Each Pages request executes one role, persists its output, then releases the next role.
 
 1. Researcher: primary-source web search independently for every audience language.
 2. Writer: site strategy and research become an independently authored article, with bounded structural repair.

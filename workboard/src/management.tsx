@@ -1140,8 +1140,18 @@ export function AutomationFlow({ active }: Pick<Props, "active">) {
   );
   useEffect(() => {
     void load();
-    const timer = setInterval(() => void load(), 6000);
-    return () => clearInterval(timer);
+    // Poll only while the page is visible; a background tab costs no database reads.
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") void load();
+    }, 15000);
+    const wake = () => {
+      if (document.visibilityState === "visible") void load();
+    };
+    document.addEventListener("visibilitychange", wake);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", wake);
+    };
   }, [load]);
   return (
     <div className="studio-page">
@@ -1150,7 +1160,7 @@ export function AutomationFlow({ active }: Pick<Props, "active">) {
         note="아이디어만 승인하세요. 역할별 에이전트가 작업을 이어서 임시 발행까지 완료합니다."
       />
       {note(error)}
-      {lastSynced && <p className="flow-description">마지막 상태 확인: {lastSynced.toLocaleTimeString("ko-KR",{timeZone:"Asia/Seoul"})} KST · 6초마다 자동 갱신</p>}
+      {lastSynced && <p className="flow-description">마지막 상태 확인: {lastSynced.toLocaleTimeString("ko-KR",{timeZone:"Asia/Seoul"})} KST · 화면을 보는 동안 15초마다 갱신</p>}
       {data?.control_room && <section className="studio-panel form-body" aria-label="전체 채널 관제">
         <h2>전체 채널 관제</h2>
         <p>한 글이 대기해도 다른 채널은 계속 처리합니다. 자동 복구 경로와 사람이 필요한 항목을 함께 확인하세요.</p>

@@ -12,22 +12,25 @@
     "test": "tsx --test tests/*.test.ts"
   },
   "dependencies": {
+    "marked": "^15.0.12",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "react-router-dom": "^7.18.4",
-    "marked": "^15.0.12"
+    "react-router-dom": "^7.18.4"
   },
   "devDependencies": {
-    "vite": "^8.3.2",
-    "@vitejs/plugin-react": "latest",
+    "@cloudflare/workers-types": "latest",
+    "@electric-sql/pglite": "^0.5.16",
     "@tailwindcss/vite": "^4.0.0",
-    "tailwindcss": "^4.0.0",
+    "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
-    "@types/node": "^22.0.0",
-    "@cloudflare/workers-types": "latest",
-    "typescript": "^5.9.0",
+    "@vitejs/plugin-react": "latest",
+    "postgres": "^3.4.9",
+    "synckit": "^0.12.3",
+    "tailwindcss": "^4.0.0",
     "tsx": "^4.23.15",
+    "typescript": "^5.9.0",
+    "vite": "^8.3.2",
     "wrangler": "^4.147.0"
   },
   "engines": {

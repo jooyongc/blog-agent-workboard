@@ -1,3 +1,6 @@
+# Workboard database (Supabase schema blogwb); the key is an sb_secret_ key
+BLOGWB_SUPABASE_URL=https://qvbkrxjmzvghtdworrer.supabase.co
+BLOGWB_SUPABASE_SERVICE_ROLE_KEY=
 DASHBOARD_PASSWORD=
 DASHBOARD_SESSION_SECRET=
 ANTHROPIC_API_KEY=

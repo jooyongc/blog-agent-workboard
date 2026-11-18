@@ -66,7 +66,7 @@ export async function importLicensedMedia(env: Env) {
     );
     if (!uploaded.ok) throw Error("Adobe 원본 보관 실패");
     await env.WORKBOARD_DB.prepare(
-      "INSERT OR IGNORE INTO reusable_media(id,site_id,provider,kind,title,tags_json,url,source_url,license_reference,created_at) VALUES(?,?,'Adobe Stock','photo',?,?,?,?,?,?)",
+      "INSERT INTO reusable_media(id,site_id,provider,kind,title,tags_json,url,source_url,license_reference,created_at) VALUES(?,?,'Adobe Stock','photo',?,?,?,?,?,?) ON CONFLICT DO NOTHING",
     )
       .bind(
         job.id,
@@ -85,7 +85,7 @@ export async function importLicensedMedia(env: Env) {
       .bind(new Date().toISOString(), job.id)
       .run();
     await env.WORKBOARD_DB.prepare(
-      "UPDATE agent_workflows SET status='pending',error=NULL,payload_json=json_remove(payload_json,'$.recovery'),updated_at=? WHERE site_id=? AND stage='photo_editor' AND (status IN ('media_wait','failed') OR (status='budget_wait' AND instr(error,'이미지 생성')=1)) AND EXISTS(SELECT 1 FROM content_jobs c WHERE c.id=agent_workflows.job_id AND c.status NOT IN ('cancelled','published','drafted'))",
+      "UPDATE agent_workflows SET status='pending',error=NULL,payload_json=(payload_json::jsonb - 'recovery')::text,updated_at=? WHERE site_id=? AND stage='photo_editor' AND (status IN ('media_wait','failed') OR (status='budget_wait' AND strpos(error,'이미지 생성')=1)) AND EXISTS(SELECT 1 FROM content_jobs c WHERE c.id=agent_workflows.job_id AND c.status NOT IN ('cancelled','published','drafted'))",
     )
       .bind(new Date().toISOString(), job.site_id)
       .run();

@@ -6,7 +6,10 @@ export type Env = {
   CONNECTION_SECRET?: string;
   AI?: Ai;
   PUBLIC_WORKBOARD_URL?: string;
+  /** Supabase Postgres (schema blogwb) behind a D1-shaped handle; see db.ts. */
   WORKBOARD_DB: D1Database;
+  BLOGWB_SUPABASE_URL?: string;
+  BLOGWB_SUPABASE_SERVICE_ROLE_KEY?: string;
   DASHBOARD_PASSWORD: string;
   DASHBOARD_SESSION_SECRET: string;
   NATIVE_BLOG_SUPABASE_URL?: string;

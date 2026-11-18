@@ -13,7 +13,7 @@ export function recoveryAction(task:{status:string;stage:string;scope?:string|nu
 /** A job the harness can still work on: not cancelled, published or drafted. */
 const LIVE_JOB="c.status NOT IN ('cancelled','published','drafted')";
 export async function controlRoom(env:Env){
- const rows=await env.WORKBOARD_DB.prepare(`SELECT f.job_id,f.site_id,f.stage,f.status,f.updated_at,f.error,c.title,json_extract(f.payload_json,'$.recovery.scope') scope,json_extract(f.payload_json,'$.media_repair.state') repair FROM agent_workflows f JOIN content_jobs c ON c.id=f.job_id WHERE f.status NOT IN ('complete','cancelled') AND ${LIVE_JOB} AND ${runnableSite("f.")} ORDER BY f.updated_at LIMIT 100`).all<any>();
+ const rows=await env.WORKBOARD_DB.prepare(`SELECT f.job_id,f.site_id,f.stage,f.status,f.updated_at,f.error,c.title,(f.payload_json::jsonb #>> '{recovery,scope}') scope,(f.payload_json::jsonb #>> '{media_repair,state}') repair FROM agent_workflows f JOIN content_jobs c ON c.id=f.job_id WHERE f.status NOT IN ('complete','cancelled') AND ${LIVE_JOB} AND ${runnableSite("f.")} ORDER BY f.updated_at LIMIT 100`).all<any>();
  return rows.results.map(row=>({...row,next_action:recoveryAction(row)}));
 }
 /**
@@ -25,7 +25,7 @@ export async function controlRoom(env:Env){
 export async function nextWake(env:Env,now=Date.now()){
  const pending=await env.WORKBOARD_DB.prepare(`SELECT f.job_id FROM agent_workflows f JOIN content_jobs c ON c.id=f.job_id WHERE f.status='pending' AND ${LIVE_JOB} AND ${runnableSite("f.")} LIMIT 1`).first();
  if(pending)return 1;
- const next=await env.WORKBOARD_DB.prepare(`SELECT COUNT(*) n,MIN(json_extract(f.payload_json,'$.provider_retry_at')) due,SUM(CASE WHEN json_extract(f.payload_json,'$.provider_retry_at') IS NULL THEN 1 ELSE 0 END) unset FROM agent_workflows f JOIN content_jobs c ON c.id=f.job_id WHERE f.status='retry_wait' AND ${LIVE_JOB} AND ${runnableSite("f.")}`).first<{n:number;due:string|null;unset:number|null}>();
+ const next=await env.WORKBOARD_DB.prepare(`SELECT COUNT(*) n,MIN(f.payload_json::jsonb #>> '{provider_retry_at}') due,SUM(CASE WHEN (f.payload_json::jsonb #>> '{provider_retry_at}') IS NULL THEN 1 ELSE 0 END) unset FROM agent_workflows f JOIN content_jobs c ON c.id=f.job_id WHERE f.status='retry_wait' AND ${LIVE_JOB} AND ${runnableSite("f.")}`).first<{n:number;due:string|null;unset:number|null}>();
  if(!next?.n)return null;
  // A wait with no readable due time is due now; recoverWorkflows resumes that row on this run.
  if(next.unset)return 1;

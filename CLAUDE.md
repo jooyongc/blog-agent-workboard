@@ -20,12 +20,17 @@ draft. It replaced the single-site ASTY Cabin agent on 2026-10-05.
 
 ASTY Cabin and Naver are disconnected from the active catalog and scheduler.
 Never copy ASTY voice, affiliate text, site facts, translation settings, or URLs
-into the three active sites. Site strategy lives in D1 `workspace_records` and is
+into the three active sites. Site strategy lives in `workspace_records` and is
 edited in the Workboard **Workspaces** screen, not in this repo.
 
 ## Layout
 
-- `workboard/server/` — Pages Functions: `router.ts`, `auth.ts`, `strategy.ts`
+- Database: Supabase project `qvbkrxjmzvghtdworrer`, schema `blogwb` (moved from
+  D1 on 2026-11-19 because other projects exhausted the account-wide D1 daily
+  read quota). The server calls `public.blogwb_exec` with the secret key; every
+  table has row level security and no policies.
+- `workboard/server/` — Pages Functions: `router.ts`, `auth.ts`, `db.ts` (Supabase
+  adapter with D1's prepare/bind/first/all/run shape), `strategy.ts`
   (director + researcher), `ai.ts` (writer), `harness.ts` (role pipeline),
   `automation.ts` (verifier, schedules), `media.ts` (photo slots and sources),
   `art-direction.ts` (Claude slot plans), `commons.ts` (Wikimedia Commons),
@@ -34,14 +39,18 @@ edited in the Workboard **Workspaces** screen, not in this repo.
   `oauth.ts`, `model.ts`, `env.ts`
 - `workboard/src/` — React 19 / Vite UI (`App.tsx`, `management.tsx`)
 - `workboard/shared/` — `catalog.ts`, `seeds.json`, `types.ts` (site catalog source of truth)
-- `workboard/migrations/` — D1 migrations `0001`–`0016`
+- `workboard/supabase/blogwb.sql` — the Postgres schema (idempotent DDL, triggers, `blogwb_exec`)
+- `workboard/scripts/migrate-to-supabase.mjs` — `schema` / `copy` (D1 → Supabase) / `verify`
+- `workboard/migrations/` — the former D1 migrations `0001`–`0016`, history only; tests
+  seed each Postgres schema from them
 - `workboard/skills/seo-aeo-geo/` — SEO / AEO / GEO / LLMO / NEO rules and references
 - `workboard/tests/edge.test.ts` — Cloudflare API tests
 - `functions/api/[[path]].ts` — Pages Functions entry
 - `scheduler/` — separate Worker: Cloudflare Queues producer/consumer
   (`blog-agent-workboard-agents`, dead letter `-dead`) that runs one agent stage
   per message via `POST /api/internal/harness`, plus a `*/15` recovery cron
-- `wrangler.toml` — Pages project, D1 binding `WORKBOARD_DB`, Workers AI binding `AI`, public vars
+- `wrangler.toml` — Pages project, `BLOGWB_SUPABASE_URL`, Workers AI binding `AI`, public vars,
+  and the former D1 database as `LEGACY_D1` (read-only, unused by the server)
 - `docs/` — `AGENT-HARNESS.md`, `CLOUDFLARE-PAGES.md`, `OPERATIONS.md`, `AUDIT-*.md`, `LEGACY-*.md`
 
 Legacy, reference only: root `scripts/` CLI, `dashboard/` (Next.js), `sites/`,
@@ -53,16 +62,18 @@ instructions are preserved in `docs/LEGACY-AGENTS.md`.
 ## Hard rules
 
 **Credentials.** Supabase, Google, and Anthropic keys exist only as Pages
-bindings/secrets or in local `.dev.vars`. `VITE_` variables are public. The
+bindings/secrets or in local `.dev.vars` / `.env.local` (git-ignored). The
+Workboard database key is the Pages secret `BLOGWB_SUPABASE_SERVICE_ROLE_KEY` (an
+`sb_secret_` key; legacy JWT keys are disabled on that project). `VITE_` variables are public. The
 workspace editor stores variable names, never values. Never print, copy, or
 commit a key.
 
 **Model and budget.** `workboard/server/model.ts` calls the worker and
-supervisor models the operator picks from `MODEL_RATES` (D1
-`ai_model_settings`; Claude defaults are `claude-haiku-5-5` and
+supervisor models the operator picks from `MODEL_RATES`
+(`ai_model_settings`; Claude defaults are `claude-haiku-5-5` and
 `claude-sonnet-5-5`). Claude 5.5 models always think: requests set
 `output_config.effort` explicitly and add thinking room to `max_tokens`, and the
-reservation covers that same ceiling. The D1 `ai_runs` ledger enforces the
+reservation covers that same ceiling. The `ai_runs` ledger enforces the
 per-workspace article, weekly, and monthly caps in `workspace_budget_settings`.
 Workers AI images are limited to 100 assets per month. Do not add retries or
 fallbacks that spend money silently.
@@ -70,7 +81,7 @@ fallbacks that spend money silently.
 **Approval-only harness.** Only `topic_ideas` with status `approved` enter
 `agent_workflows`. Never auto-approve generated topics. Stages run in order:
 researcher → writer → photo_editor → verifier → publisher, one stage per queue
-message, each checkpointed in D1 (`agent_workflows.payload_json`, `agent_steps`).
+message, each checkpointed in the database (`agent_workflows.payload_json`, `agent_steps`).
 The verifier stores its report in `quality.verification` (reason, verified
 count, failing claims); a failed check gets exactly one bounded rewrite that
 receives those claims, then the job stops in `review`. Completed stages are
@@ -88,7 +99,7 @@ exist. Public publication is a separate, schedule-gated step.
 **Media.** Every article carries at least two Korean-context images with credit
 and license metadata, each approved by the senior review model looking at the
 actual pixels. After registered Adobe Stock originals, the order is the
-operator's choice (Connections → 이미지 수급 방식, D1 `media_settings`). The
+operator's choice (Connections → 이미지 수급 방식, `media_settings`). The
 default is Claude-first: Claude plans each image slot, then a Wikimedia Commons
 search finds real photos (CC0, public domain, CC BY or CC BY-SA only, copied to
 our storage, author and license in the caption), then a Claude-directed
@@ -126,7 +137,7 @@ npm ci --prefix workboard
 npm run typecheck && npm test && npm run validate-configs
 npm run workboard:test && npm run build
 cp .dev.vars.example .dev.vars
-npx --prefix workboard wrangler d1 migrations apply blog-agent-workboard --local
+# .dev.vars needs BLOGWB_SUPABASE_URL and BLOGWB_SUPABASE_SERVICE_ROLE_KEY; tests use in-process Postgres (PGlite)
 npm run pages:dev
 ```
 
@@ -135,8 +146,9 @@ CI is `.github/workflows/validate.yml` and runs the same checks on every push.
 ## Before a production change
 
 1. Run the full check set above; all must pass.
-2. Apply new D1 migrations before deploying new server code:
-   `npx --prefix workboard wrangler d1 migrations apply blog-agent-workboard --remote`
+2. Apply schema changes to Supabase before deploying new server code: edit
+   `workboard/supabase/blogwb.sql` (keep it idempotent) and run
+   `node workboard/scripts/migrate-to-supabase.mjs schema` (reads `.env.local`).
 3. Pages deploys from `main` through Cloudflare Git integration (or `npm run pages:deploy`).
 4. Deploy the scheduler separately when `scheduler/` or its queue config changes:
    `wrangler deploy --config scheduler/wrangler.toml`. It needs `SCHEDULER_TOKEN`

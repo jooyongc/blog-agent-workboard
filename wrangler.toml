@@ -12,9 +12,14 @@ PUBLIC_WORKBOARD_URL = "https://blog-agent-workboard.pages.dev"
 KOREABYLOCAL_SITE_URL = "https://koreabylocal.com"
 KOREADECODE_SITE_URL = "https://koreadecode.com"
 BLOGGER_SITE_URL = "https://koreabuylist.blogspot.com"
+# Workboard database: Supabase schema blogwb. The service-role secret key is the
+# Pages secret BLOGWB_SUPABASE_SERVICE_ROLE_KEY.
+BLOGWB_SUPABASE_URL = "https://qvbkrxjmzvghtdworrer.supabase.co"
 
+# The former D1 database, kept read-only for the copy script and comparisons.
+# The server no longer uses it.
 [[d1_databases]]
-binding = "WORKBOARD_DB"
+binding = "LEGACY_D1"
 database_name = "blog-agent-workboard"
 database_id = "9c2cbd5f-fd44-46a8-9ceb-f007ca2a1759"
 migrations_dir = "workboard/migrations"

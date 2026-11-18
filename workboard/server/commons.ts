@@ -133,7 +133,7 @@ export async function commonsCandidates(
   if (answered) {
     const now = new Date().toISOString();
     await env.WORKBOARD_DB.prepare(
-      "INSERT OR IGNORE INTO creative_requests(id,site_id,kind,prompt,status,result_json,created_at,updated_at) VALUES(?,?,'commons',?,'complete',?,?,?)",
+      "INSERT INTO creative_requests(id,site_id,kind,prompt,status,result_json,created_at,updated_at) VALUES(?,?,'commons',?,'complete',?,?,?) ON CONFLICT DO NOTHING",
     )
       .bind(id, site, queries.join(" | ").slice(0, 300), JSON.stringify(list), now, now)
       .run();

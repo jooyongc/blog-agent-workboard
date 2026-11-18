@@ -1,4 +1,5 @@
 import {controlRoom} from "./control-room";
+import {withDatabase} from "./db";
 import {planOperatorMediaRound,OPERATOR_MEDIA_ROUNDS} from "./media-recovery";
 import {applyModelSettings,modelCatalog,saveModels} from "./model-settings";
 import {saveMediaSettings,mediaSettings} from "./media-settings";
@@ -44,18 +45,21 @@ export async function onRequest({
   env,
   waitUntil,
 }: Context): Promise<Response> {
+  env = withDatabase(env);
   try {
     const url = new URL(request.url),
       route = url.pathname.replace(/^\/api\/?/, "").replace(/\/$/, ""),
       method = request.method;
     if (method !== "GET") sameOrigin(request);
-    if (route === "health" && method === "GET")
-      return json({
-        app: "blog-agent-workboard",
-        status: "ok",
-        runtime: "cloudflare-pages",
-        database: !!env.WORKBOARD_DB,
-      });
+    if (route === "health" && method === "GET") {
+      const database = env.WORKBOARD_DB
+        ? await env.WORKBOARD_DB.prepare("SELECT 1 AS ok").first().then((r) => !!r, () => false)
+        : false;
+      return json(
+        { app: "blog-agent-workboard", status: database ? "ok" : "degraded", runtime: "cloudflare-pages", database },
+        database ? 200 : 503,
+      );
+    }
     if (route === "blogger/oauth/callback" && method === "GET")
       return oauthCallback(env, url);
     if (route.startsWith("media/") && method === "GET")
@@ -111,7 +115,7 @@ export async function onRequest({
           "로그인을 여러 번 시도했습니다. 잠시 후 다시 진행해 주세요.",
         );
       await env.WORKBOARD_DB.prepare(
-        "INSERT INTO login_attempts(bucket,attempts,expires_at) VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET attempts=attempts+1",
+        "INSERT INTO login_attempts(bucket,attempts,expires_at) VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET attempts=login_attempts.attempts+1",
       )
         .bind(bucket, Date.now() + 900000)
         .run();
@@ -230,7 +234,7 @@ export async function onRequest({
         )
         .run();
       await env.WORKBOARD_DB.prepare(
-        "UPDATE agent_workflows SET status='pending',error=NULL,updated_at=? WHERE site_id=? AND stage='photo_editor' AND (status IN ('failed','media_wait') OR (status='budget_wait' AND instr(error,'이미지 생성')=1)) AND EXISTS(SELECT 1 FROM content_jobs c WHERE c.id=agent_workflows.job_id AND c.status NOT IN ('cancelled','published','drafted'))",
+        "UPDATE agent_workflows SET status='pending',error=NULL,updated_at=? WHERE site_id=? AND stage='photo_editor' AND (status IN ('failed','media_wait') OR (status='budget_wait' AND strpos(error,'이미지 생성')=1)) AND EXISTS(SELECT 1 FROM content_jobs c WHERE c.id=agent_workflows.job_id AND c.status NOT IN ('cancelled','published','drafted'))",
       )
         .bind(new Date().toISOString(), w.site_id)
         .run();
@@ -529,7 +533,7 @@ export async function onRequest({
         },
         media_assets: (
           await env.WORKBOARD_DB.prepare(
-            "SELECT result_json FROM creative_requests WHERE site_id=? AND kind='image' AND status='complete' AND json_extract(result_json,'$.visual_review.approved')=1 AND json_extract(result_json,'$.visual_review.policy')='korea-topic-photographic-v3' ORDER BY created_at DESC LIMIT 30",
+            "SELECT result_json FROM creative_requests WHERE site_id=? AND kind='image' AND status='complete' AND (result_json::jsonb #> '{visual_review,approved}')='true'::jsonb AND (result_json::jsonb #>> '{visual_review,policy}')='korea-topic-photographic-v3' ORDER BY created_at DESC LIMIT 30",
           )
             .bind(id)
             .all<{ result_json: string }>()
@@ -538,14 +542,14 @@ export async function onRequest({
         runs: r.results,
         workflows: (
           await env.WORKBOARD_DB.prepare(
-            "SELECT job_id,topic_id,stage,status,error,json_extract(payload_json,'$.final_repair_state') AS final_repair_state,json_extract(payload_json,'$.media_recovery') AS media_recovery_json,json_extract(payload_json,'$.photo_retry_revision') AS photo_retry_revision,json_extract(payload_json,'$.media_excluded_ids') AS media_excluded_ids_json,json_extract(payload_json,'$.media_manual_hold') AS media_manual_hold,json_extract(payload_json,'$.recovery') AS recovery_json,json_extract(payload_json,'$.media_round') AS media_round,(SELECT json_group_array(json_object('action',json_extract(d.value,'$.action'),'model',json_extract(d.value,'$.model'),'at',json_extract(d.value,'$.at'),'reason',json_extract(d.value,'$.reason'),'instructions',json_extract(d.value,'$.instructions'))) FROM json_each(payload_json,'$.supervision') d) AS supervision_json,json_extract(payload_json,'$.supervisor_rounds') AS supervisor_rounds FROM agent_workflows WHERE site_id=? ORDER BY created_at DESC LIMIT 100",
+            "SELECT f.job_id,f.topic_id,f.stage,f.status,f.error,(p #>> '{final_repair_state}') AS final_repair_state,(p #>> '{media_recovery}') AS media_recovery_json,(p #> '{photo_retry_revision}') AS photo_retry_revision,(p #>> '{media_excluded_ids}') AS media_excluded_ids_json,(p #> '{media_manual_hold}') AS media_manual_hold,(p #>> '{recovery}') AS recovery_json,(p #> '{media_round}') AS media_round,CASE WHEN jsonb_typeof(p->'supervision')='array' THEN (SELECT jsonb_agg(jsonb_build_object('action',d->'action','model',d->'model','at',d->'at','reason',d->'reason','instructions',d->'instructions') ORDER BY n)::text FROM jsonb_array_elements(p->'supervision') WITH ORDINALITY AS e(d,n)) END AS supervision_json,(p #> '{supervisor_rounds}') AS supervisor_rounds FROM agent_workflows f CROSS JOIN LATERAL (SELECT f.payload_json::jsonb AS p) x WHERE f.site_id=? ORDER BY f.created_at DESC LIMIT 100",
           )
             .bind(id)
             .all()
         ).results,
         steps: (
           await env.WORKBOARD_DB.prepare(
-            "SELECT s.id,s.job_id,s.agent,s.status,s.error,s.started_at,s.finished_at,CASE WHEN json_valid(s.output_json) THEN json_object('model',json_extract(s.output_json,'$.model')) END AS output_json FROM agent_steps s JOIN agent_workflows f ON f.job_id=s.job_id WHERE f.site_id=? ORDER BY s.started_at DESC LIMIT 100",
+            "SELECT s.id,s.job_id,s.agent,s.status,s.error,s.started_at,s.finished_at,CASE WHEN try_jsonb(s.output_json) IS NOT NULL THEN jsonb_build_object('model',try_jsonb(s.output_json)->'model')::text END AS output_json FROM agent_steps s JOIN agent_workflows f ON f.job_id=s.job_id WHERE f.site_id=? ORDER BY s.started_at DESC LIMIT 100",
           )
             .bind(id)
             .all()
@@ -704,7 +708,7 @@ export async function onRequest({
         url.searchParams.get("site_id") || active(),
       );
       const runs = await env.WORKBOARD_DB.prepare(
-        "SELECT * FROM ai_runs WHERE substr(article_key,1,instr(article_key,'/')-1)=? ORDER BY created_at DESC LIMIT 100",
+        "SELECT * FROM ai_runs WHERE split_part(article_key,'/',1)=? ORDER BY created_at DESC LIMIT 100",
       )
         .bind(w.site_id)
         .all();

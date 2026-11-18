@@ -71,12 +71,12 @@ export async function saveBudgetSettings(
 export async function budgetUsage(env: Env, siteId: string, now = Date.now()) {
   const period = budgetPeriod(now);
   const monthly = await env.WORKBOARD_DB.prepare(
-    "SELECT COALESCE(SUM(reserved),0) AS reserved,COALESCE(SUM(actual),0) AS actual FROM ai_runs WHERE month=? AND substr(article_key,1,instr(article_key,'/')-1)=?",
+    "SELECT COALESCE(SUM(reserved),0) AS reserved,COALESCE(SUM(actual),0) AS actual FROM ai_runs WHERE month=? AND split_part(article_key,'/',1)=?",
   )
     .bind(period.month, siteId)
     .first<{ reserved: number; actual: number }>();
   const weekly = await env.WORKBOARD_DB.prepare(
-    "SELECT COALESCE(SUM(reserved),0) AS reserved,COALESCE(SUM(actual),0) AS actual FROM ai_runs WHERE week=? AND substr(article_key,1,instr(article_key,'/')-1)=?",
+    "SELECT COALESCE(SUM(reserved),0) AS reserved,COALESCE(SUM(actual),0) AS actual FROM ai_runs WHERE week=? AND split_part(article_key,'/',1)=?",
   )
     .bind(period.week, siteId)
     .first<{ reserved: number; actual: number }>();

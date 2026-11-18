@@ -11,11 +11,11 @@ import { HttpError } from "./http";
  * Pass the table alias the outer query uses ("f." for agent_workflows f).
  */
 export function runnableSite(alias = "") {
-  return `${alias}site_id NOT IN (SELECT site_id FROM workspace_records WHERE disabled=1 OR json_extract(config_json,'$.schedule.owner')='aside')`;
+  return `${alias}site_id NOT IN (SELECT site_id FROM workspace_records WHERE disabled=1 OR (config_json::jsonb #>> '{schedule,owner}')='aside')`;
 }
 export async function listWorkspaces(env: Env) {
   const r = await env.WORKBOARD_DB.prepare(
-    "SELECT config_json FROM workspace_records WHERE disabled=0 ORDER BY rowid",
+    "SELECT config_json FROM workspace_records WHERE disabled=0 ORDER BY position",
   ).all<{ config_json: string }>();
   return r.results.map((r) =>
     resolveUrl(env, JSON.parse(r.config_json) as Workspace),

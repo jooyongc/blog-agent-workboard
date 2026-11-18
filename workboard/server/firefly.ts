@@ -69,7 +69,7 @@ export async function creativeAsset(
   if (!row) {
     const now = new Date().toISOString();
     const claim = await env.WORKBOARD_DB.prepare(
-      "INSERT OR IGNORE INTO creative_requests(id,site_id,kind,prompt,status,created_at,updated_at) VALUES(?,?,?,?,'submitting',?,?)",
+      "INSERT INTO creative_requests(id,site_id,kind,prompt,status,created_at,updated_at) VALUES(?,?,?,?,'submitting',?,?) ON CONFLICT DO NOTHING",
     )
       .bind(id, siteId, kind, prompt, now, now)
       .run();

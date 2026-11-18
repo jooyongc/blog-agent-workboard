@@ -27,7 +27,7 @@ export async function jobs(env: Env, id: string) {
  */
 export async function jobSummaries(env: Env, id: string, full?: string | null) {
   const r = await env.WORKBOARD_DB.prepare(
-    "SELECT id,site_id,slug,title,category,status,error,publish_at,created_at,updated_at,CASE WHEN id=? THEN request_json END AS request_json,CASE WHEN json_valid(article_json) THEN (SELECT json_group_object(a.key,json_object('images',json(coalesce(json_extract(a.value,'$.images'),'[]')),'image_direction',json(json_extract(a.value,'$.image_direction')))) FROM json_each(content_jobs.article_json) a) END AS article_json,quality_json FROM content_jobs WHERE site_id=? ORDER BY created_at DESC LIMIT 100",
+    "SELECT id,site_id,slug,title,category,status,error,publish_at,created_at,updated_at,CASE WHEN id=? THEN request_json END AS request_json,CASE WHEN jsonb_typeof(try_jsonb(article_json))='object' THEN (SELECT jsonb_object_agg(a.key,jsonb_build_object('images',coalesce(a.value->'images','[]'::jsonb),'image_direction',a.value->'image_direction'))::text FROM jsonb_each(try_jsonb(content_jobs.article_json)) a) END AS article_json,quality_json FROM content_jobs WHERE site_id=? ORDER BY created_at DESC LIMIT 100",
   )
     .bind(full ?? "", id)
     .all();
@@ -269,7 +269,7 @@ export async function tick(env: Env, now = Date.now(), dryRun = false) {
       shifted.getTime() - 9 * 3600000,
     ).toISOString();
     const updated = await env.WORKBOARD_DB.prepare(
-      "UPDATE workspace_records SET config_json=?,updated_at=? WHERE site_id=? AND json_extract(config_json,'$.schedule.next_run')=? AND json_extract(config_json,'$.schedule.enabled')=1",
+      "UPDATE workspace_records SET config_json=?,updated_at=? WHERE site_id=? AND (config_json::jsonb #>> '{schedule,next_run}')=? AND (config_json::jsonb #> '{schedule,enabled}')='true'::jsonb",
     )
       .bind(
         JSON.stringify(w),

@@ -272,7 +272,7 @@ export async function recoverWorkflows(env: Env, now = Date.now()) {
       const job=await env.WORKBOARD_DB.prepare("SELECT request_json FROM content_jobs WHERE id=?").bind(task.job_id).first<{request_json:string}>();
       if(job?.request_json===JSON.stringify(payload.input)){
         // Stored recovery reasons may predate the latest failed slot; read actual rejected receipts.
-        const last=await env.WORKBOARD_DB.prepare("SELECT id,result_json FROM creative_requests WHERE site_id=? AND kind='image' AND status='complete' AND substr(id,1,length(?))=? AND instr(id,'-v4-')>0 AND json_extract(result_json,'$.visual_review.approved')=0 ORDER BY created_at DESC LIMIT 1").bind(task.site_id,`${task.site_id}-${payload.slug}-gemini-image-`,`${task.site_id}-${payload.slug}-gemini-image-`).first<{id:string;result_json:string}>();
+        const last=await env.WORKBOARD_DB.prepare("SELECT id,result_json FROM creative_requests WHERE site_id=? AND kind='image' AND status='complete' AND substr(id,1,length(?))=? AND strpos(id,'-v4-')>0 AND (result_json::jsonb #> '{visual_review,approved}')='false'::jsonb ORDER BY created_at DESC LIMIT 1").bind(task.site_id,`${task.site_id}-${payload.slug}-gemini-image-`,`${task.site_id}-${payload.slug}-gemini-image-`).first<{id:string;result_json:string}>();
         if(last){const slot=Number(last.id.match(/-v4-(\d+)-\d+$/)?.[1]);const photo=JSON.parse(last.result_json);
           if(Number.isInteger(slot) && planMediaRepair(payload,new ImageCandidatesRejected(slot,[photo.visual_review.reason]),await chargeSettled(env,task.site_id,payload.slug,null)))resume=true;
         }
@@ -478,7 +478,7 @@ export async function enqueueApproved(env: Env) {
       "-" +
       t.id.slice(0, 8);
     const claimed = await env.WORKBOARD_DB.prepare(
-      "INSERT OR IGNORE INTO agent_workflows(job_id,topic_id,site_id,stage,status,payload_json,created_at,updated_at) VALUES(?,?,?,'researcher','pending',?,?,?)",
+      "INSERT INTO agent_workflows(job_id,topic_id,site_id,stage,status,payload_json,created_at,updated_at) VALUES(?,?,?,'researcher','pending',?,?,?) ON CONFLICT DO NOTHING",
     )
       .bind(
         id,

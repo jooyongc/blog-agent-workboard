@@ -351,7 +351,7 @@ export async function modelJson(
     };
   } catch (e) {
     await env.WORKBOARD_DB.prepare(
-      "UPDATE ai_runs SET actual=?,reserved=CASE WHEN ? THEN ? ELSE reserved END,status='failed' WHERE id=?",
+      "UPDATE ai_runs SET actual=?,reserved=CASE WHEN ?=1 THEN ? ELSE reserved END,status='failed' WHERE id=?",
     )
       .bind(settled ? cost : null, settled ? 1 : 0, cost, id)
       .run();

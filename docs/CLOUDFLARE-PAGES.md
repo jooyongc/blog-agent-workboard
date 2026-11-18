@@ -1,14 +1,16 @@
 # Cloudflare deployment and connections
 
-Pages project `blog-agent-workboard` serves https://blog-agent-workboard.pages.dev/. The D1 database `blog-agent-workboard` is bound as `WORKBOARD_DB` (ID `9c2cbd5f-fd44-46a8-9ceb-f007ca2a1759`). `main` builds the repository root with `npm ci && npm ci --prefix workboard && npm run build`; output is `workboard/dist`. Preview deployments do not receive production secrets.
+Pages project `blog-agent-workboard` serves https://blog-agent-workboard.pages.dev/. Its database is the Supabase project `qvbkrxjmzvghtdworrer`, schema `blogwb` (`BLOGWB_SUPABASE_URL` in `wrangler.toml`, Pages secret `BLOGWB_SUPABASE_SERVICE_ROLE_KEY` holding an `sb_secret_` key). The server reaches it only through `public.blogwb_exec`, which only the secret key can call. The former D1 database `blog-agent-workboard` (ID `9c2cbd5f-fd44-46a8-9ceb-f007ca2a1759`) stays bound as `LEGACY_D1` for reference and is no longer written. `main` builds the repository root with `npm ci && npm ci --prefix workboard && npm run build`; output is `workboard/dist`. Preview deployments do not receive production secrets.
 
-Apply new D1 migrations before deploying new server code:
+Apply schema changes to Supabase before deploying new server code. `workboard/supabase/blogwb.sql` is idempotent; the script reads `BLOGWB_DATABASE_URL` (transaction pooler URI) from the git-ignored `.env.local`:
 
 ```bash
-npx --prefix workboard wrangler d1 migrations apply blog-agent-workboard --remote
+node workboard/scripts/migrate-to-supabase.mjs schema
 npm run build
 npm run pages:deploy
 ```
+
+The one-time move from D1 used `migrate-to-supabase.mjs copy` (replaces all blogwb rows with a full D1 copy, triggers disabled during the copy) and `verify` (row counts per table).
 
 Deploy the scheduler Worker separately from `scheduler/` with `wrangler deploy --config scheduler/wrangler.toml`. It needs `SCHEDULER_TOKEN`, identical to the Pages secret. It calls the latest Pages endpoint with `WORKBOARD_URL=https://blog-agent-workboard.pages.dev`. A failed run is recorded; the Worker does not infer success from a failed HTTP status.
 
@@ -17,11 +19,11 @@ Pages server variables:
 | Variable | Purpose |
 |---|---|
 | `DASHBOARD_PASSWORD`, `DASHBOARD_SESSION_SECRET` | Operator login and signed session |
-| `ANTHROPIC_API_KEY`, `AI_ENABLED=true` | Research, writing, and review under D1 dollar caps |
+| `ANTHROPIC_API_KEY`, `AI_ENABLED=true` | Research, writing, and review under the database's dollar caps |
 | `NATIVE_BLOG_SUPABASE_URL`, `NATIVE_BLOG_SUPABASE_KEY` | Server-side native site adapter |
 | `BLOGGER_SITE_URL`, `KOREABYLOCAL_SITE_URL`, `KOREADECODE_SITE_URL` | Published site URLs, used by workspace profiles |
 | `BLOGGER_CLIENT_ID`, `BLOGGER_CLIENT_SECRET` | Google OAuth web client |
-| `CONNECTION_SECRET` | Encrypts the Blogger refresh token in D1; at least 32 characters |
+| `CONNECTION_SECRET` | Encrypts the Blogger refresh token in the database; at least 32 characters |
 | `SCHEDULER_TOKEN` | Private Cron endpoint token |
 | `PUBLIC_WORKBOARD_URL` | Absolute generated-media URLs |
 
