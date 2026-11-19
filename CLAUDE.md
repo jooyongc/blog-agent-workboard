@@ -41,7 +41,7 @@ edited in the Workboard **Workspaces** screen, not in this repo.
 - `workboard/shared/` — `catalog.ts`, `seeds.json`, `types.ts` (site catalog source of truth)
 - `workboard/supabase/blogwb.sql` — the Postgres schema (idempotent DDL, triggers, `blogwb_exec`)
 - `workboard/scripts/migrate-to-supabase.mjs` — `schema` / `copy` (D1 → Supabase) / `verify`
-- `workboard/migrations/` — the former D1 migrations `0001`–`0016`, history only; tests
+- `workboard/migrations/` — the former D1 migrations `0001`–`0017`, history only; tests
   seed each Postgres schema from them
 - `workboard/skills/seo-aeo-geo/` — SEO / AEO / GEO / LLMO / NEO rules and references
 - `workboard/tests/edge.test.ts` — Cloudflare API tests
