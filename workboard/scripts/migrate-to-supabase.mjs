@@ -5,7 +5,7 @@
 //   node workboard/scripts/migrate-to-supabase.mjs copy     replace blogwb data with a full D1 copy
 //   node workboard/scripts/migrate-to-supabase.mjs verify   compare row counts, D1 against Supabase
 //
-// Reads BLOGWB_DATABASE_URL from the repository's .env.local (never printed).
+// Reads BLOGWB_DATABASE_URL from the environment or the repository's .env.local (never printed).
 // D1 is read with the logged-in wrangler CLI. Run from the repository root.
 import fs from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -16,13 +16,15 @@ const env = Object.fromEntries(
   fs
     .readFileSync(new URL(".env.local", root), "utf8")
     .split(/\r?\n/)
-    .map((line) => line.match(/^([A-Z0-9_]+)=(.*)$/))
+    .map((line) => line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)$/))
     .filter(Boolean)
     .map((m) => [m[1], m[2].trim().replace(/^["']|["']$/g, "")]),
 );
-if (!env.BLOGWB_DATABASE_URL) throw new Error("BLOGWB_DATABASE_URL is empty in .env.local");
+// An exported BLOGWB_DATABASE_URL takes precedence over the file.
+const databaseUrl = process.env.BLOGWB_DATABASE_URL || env.BLOGWB_DATABASE_URL;
+if (!databaseUrl) throw new Error("BLOGWB_DATABASE_URL is empty in .env.local");
 // The transaction pooler cannot keep prepared statements.
-const sql = postgres(env.BLOGWB_DATABASE_URL, { prepare: false, max: 1, onnotice: () => {}, connection: { application_name: "blogwb-migration" } });
+const sql = postgres(databaseUrl, { prepare: false, max: 1, onnotice: () => {}, connection: { application_name: "blogwb-migration" } });
 
 const DATABASE = "blog-agent-workboard";
 const TABLES = [
