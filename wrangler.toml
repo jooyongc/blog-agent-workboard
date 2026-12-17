@@ -3,7 +3,7 @@ pages_build_output_dir = "workboard/dist"
 compatibility_date = "2026-10-05"
 
 [vars]
-NATIVE_BLOG_SUPABASE_URL = "https://agkkvtfwqmzgbrqhvohs.supabase.co"
+NATIVE_BLOG_SUPABASE_URL = "https://dhdjuldbdzbeddsggroh.supabase.co"
 AI_ENABLED = "true"
 AI_PROVIDER = "anthropic"
 MEDIA_POLICY = "adobe-generated"

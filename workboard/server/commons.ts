@@ -2,6 +2,7 @@ import type { Env } from "./env";
 import type { StockPhoto } from "./media";
 import type { MediaBrief } from "./media-brief";
 import { HttpError } from "./http";
+import { supabaseKeyHeaders } from "./db";
 const API = "https://commons.wikimedia.org/w/api.php";
 /** Wikimedia requires an identifying User-Agent for API and media requests. */
 const USER_AGENT = "BlogAgentWorkboard/1.0 (https://blog-agent-workboard.pages.dev)";
@@ -159,8 +160,7 @@ export async function storeCommonsPhoto(env: Env, candidate: CommonsCandidate): 
     const upload = await fetch(`${base}/object/workboard-media/${path}`, {
       method: "POST",
       headers: {
-        apikey: String(env.NATIVE_BLOG_SUPABASE_KEY),
-        Authorization: "Bearer " + String(env.NATIVE_BLOG_SUPABASE_KEY),
+        ...supabaseKeyHeaders(String(env.NATIVE_BLOG_SUPABASE_KEY)),
         "Content-Type": mime,
         "x-upsert": "true",
       },

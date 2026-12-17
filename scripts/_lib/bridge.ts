@@ -75,6 +75,6 @@ export function supabaseConnection(bridge: Bridge) {
   const key = process.env[bridge.key_env!];
   if (!url || !key) throw new Error('Bridge Supabase credentials are missing');
   const u = new URL(url);
-  if (u.protocol !== 'https:' || u.hostname !== 'agkkvtfwqmzgbrqhvohs.supabase.co' || u.username || u.password) throw new Error('Unexpected Supabase project');
-  return { url: u.origin, headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'Accept-Profile': bridge.schema!, 'Content-Profile': bridge.schema! } };
+  if (u.protocol !== 'https:' || u.hostname !== 'dhdjuldbdzbeddsggroh.supabase.co' || u.username || u.password) throw new Error('Unexpected Supabase project');
+  return { url: u.origin, headers: { apikey: key, ...(key.startsWith('sb_') ? {} : { Authorization: `Bearer ${key}` }), 'Content-Type': 'application/json', 'Accept-Profile': bridge.schema!, 'Content-Profile': bridge.schema! } };
 }

@@ -73,7 +73,7 @@ function environment() {
     DASHBOARD_PASSWORD: "test-password",
     DASHBOARD_SESSION_SECRET: "test-session-secret-at-least-32-chars",
     AI_ENABLED: "true",
-    NATIVE_BLOG_SUPABASE_URL: "https://agkkvtfwqmzgbrqhvohs.supabase.co",
+    NATIVE_BLOG_SUPABASE_URL: "https://dhdjuldbdzbeddsggroh.supabase.co",
     MEDIA_SETTINGS: LEGACY_MEDIA,
   };
   return { d, env };
@@ -749,9 +749,15 @@ test("Firefly persists async job IDs and does not submit generation twice", asyn
 });
 test("only licensed hosted videos become safe embedded players", () => {
   const html = renderMarkdown(
-    "[Video: Seoul night](https://agkkvtfwqmzgbrqhvohs.supabase.co/storage/v1/object/public/workboard-media/adobe-stock/309209961.mov)",
+    "[Video: Seoul night](https://dhdjuldbdzbeddsggroh.supabase.co/storage/v1/object/public/workboard-media/adobe-stock/309209961.mov)",
   );
   assert.ok(html.includes("<video controls"));
+  // Older articles still link to the storage of the project before the Seoul move.
+  assert.ok(
+    renderMarkdown(
+      "[Video: Seoul night](https://agkkvtfwqmzgbrqhvohs.supabase.co/storage/v1/object/public/workboard-media/adobe-stock/309209961.mov)",
+    ).includes("<video controls"),
+  );
   assert.ok(
     !renderMarkdown("[Video: bad](javascript:alert(1))").includes("<video"),
   );
@@ -1849,7 +1855,7 @@ test("adaptive batch reuses an already approved slot without a paid request",asy
 test("temporary original image fetch failure is retryable before making a paid review call",async()=>{
  const {env}=environment();const before=globalThis.fetch;let calls=0;
  globalThis.fetch=async()=>{calls++;return new Response("temporary",{status:503});};
- try{await assert.rejects(()=>reviewPhoto(env,"koreabylocal","fetch-wait","Seoul",{id:"one",provider:"Adobe Stock",url:"https://agkkvtfwqmzgbrqhvohs.supabase.co/storage/v1/object/public/workboard-media/adobe/one.jpg",page:"https://stock.adobe.com/images/one",photographer:"Author",photographer_url:"https://stock.adobe.com",alt:"Seoul Korea",license_url:"https://stock.adobe.com/license-terms"}),ProviderWait);assert.equal(calls,1);}finally{globalThis.fetch=before;}
+ try{await assert.rejects(()=>reviewPhoto(env,"koreabylocal","fetch-wait","Seoul",{id:"one",provider:"Adobe Stock",url:"https://dhdjuldbdzbeddsggroh.supabase.co/storage/v1/object/public/workboard-media/adobe/one.jpg",page:"https://stock.adobe.com/images/one",photographer:"Author",photographer_url:"https://stock.adobe.com",alt:"Seoul Korea",license_url:"https://stock.adobe.com/license-terms"}),ProviderWait);assert.equal(calls,1);}finally{globalThis.fetch=before;}
 });
 
 test("photo workflow recovers confirmed rejection once then waits for originals without paid loops",async()=>{
@@ -1862,7 +1868,7 @@ test("photo workflow recovers confirmed rejection once then waits for originals 
  const insert=d.sqlite.prepare("INSERT INTO creative_requests(id,site_id,kind,prompt,status,result_json,created_at,updated_at) VALUES(?,?,?,'old','complete',?,'now','now')");
  for(const rev of [3,4])for(const variant of [0,1]){
   const id=imageRequestId(w.site_id,slug,rev,0,variant,brief);const review={approved:false,reason:"가짜 문자와 손가락 왜곡",policy:"korea-topic-photographic-v3"};
-  const photo={id,url:"https://agkkvtfwqmzgbrqhvohs.supabase.co/storage/v1/object/public/workboard-media/gemini/test.jpg",alt:"Seoul Korea",provider:"Gemini",visual_review:review};
+  const photo={id,url:"https://dhdjuldbdzbeddsggroh.supabase.co/storage/v1/object/public/workboard-media/gemini/test.jpg",alt:"Seoul Korea",provider:"Gemini",visual_review:review};
   insert.run(id,w.site_id,"image",JSON.stringify(photo));insert.run(w.site_id+'-'+slug+'-visual-v3-'+id+'-b'+brief.key.slice(0,16)+'-s0',w.site_id,"visual_review",JSON.stringify(review));
  }
  const before=globalThis.fetch;let calls=0;globalThis.fetch=async()=>{calls++;throw Error("No duplicate paid calls");};
@@ -1874,7 +1880,7 @@ test("photo workflow recovers confirmed rejection once then waits for originals 
   assert.equal(JSON.parse(assigned.payload_json).media_repair.slot,0);
   // The final strategy also has a receipt. Once rejected it must wait, never submit again.
   const repaired=imageRequestId(w.site_id,slug,5,0,0,brief);
-  const rejectedPhoto={id:repaired,url:"https://agkkvtfwqmzgbrqhvohs.supabase.co/storage/v1/object/public/workboard-media/gemini/repair.jpg",alt:"Seoul Korea",provider:"Gemini",visual_review:{approved:false,reason:"still distorted",policy:"korea-topic-photographic-v3"}};
+  const rejectedPhoto={id:repaired,url:"https://dhdjuldbdzbeddsggroh.supabase.co/storage/v1/object/public/workboard-media/gemini/repair.jpg",alt:"Seoul Korea",provider:"Gemini",visual_review:{approved:false,reason:"still distorted",policy:"korea-topic-photographic-v3"}};
   insert.run(repaired,w.site_id,"image",JSON.stringify(rejectedPhoto));insert.run(w.site_id+'-'+slug+'-visual-v3-'+repaired+'-b'+brief.key.slice(0,16)+'-s0',w.site_id,"visual_review",JSON.stringify(rejectedPhoto.visual_review));
   const third=await advanceHarness(env) as any;assert.equal(third.media_wait,true);
   row=d.sqlite.prepare("SELECT status,payload_json FROM agent_workflows WHERE job_id='bounded-photo'").get() as any;assert.equal(row.status,"media_wait");assert.equal(JSON.parse(row.payload_json).media_recovery.state,"needs_resource");assert.ok(JSON.parse(row.payload_json).input);assert.equal(calls,0);
@@ -2416,7 +2422,7 @@ test("the dashboard poll returns photo metadata but not article bodies, and the 
 test("released replacement hold never lets operator-excluded images continue to review",async()=>{
  const {env,d}=environment();Object.assign(env,{AI_PROVIDER:"gemini",GEMINI_API_KEY:"test",GEMINI_IMAGES_ENABLED:"true",NATIVE_BLOG_SUPABASE_KEY:"test",MEDIA_POLICY:"adobe-generated"});
  const {w,input}=supervisorFixture();const review={approved:true,reason:"ok",model:"gemini-3.1-pro-preview",run_id:"r",sha256:"a".repeat(64),policy:"korea-topic-photographic-v3"};
- const excluded=[0,1].map(i=>({id:`old-${i}`,provider:"Gemini" as const,url:`https://agkkvtfwqmzgbrqhvohs.supabase.co/storage/v1/object/public/workboard-media/gemini/old-${i}.png`,page:"https://ai.google.dev",photographer:"Gemini AI",photographer_url:"https://ai.google.dev",alt:"Seoul old alley portrait",license_url:"https://ai.google.dev/gemini-api/terms",visual_review:review}));
+ const excluded=[0,1].map(i=>({id:`old-${i}`,provider:"Gemini" as const,url:`https://dhdjuldbdzbeddsggroh.supabase.co/storage/v1/object/public/workboard-media/gemini/old-${i}.png`,page:"https://ai.google.dev",photographer:"Gemini AI",photographer_url:"https://ai.google.dev",alt:"Seoul old alley portrait",license_url:"https://ai.google.dev/gemini-api/terms",visual_review:review}));
  const a=input.translations.en;a.images=[];a.content_md=a.content_md.replace(/!\[[^\]]*\]\([^)]+\)\n*(\*[^\n]*\*\n*)?/g,"");input.translations.en=insertStockPhotos(a,excluded);
  assert.equal(approvedMedia(input.translations.en),true);
  const payload:any={slug:"excluded-hold",title:a.title,input,media_round:1,media_excluded_ids:excluded.map(p=>p.id)};
@@ -2478,7 +2484,7 @@ test("Claude plans each slot, Commons supplies real photos and Claude review app
   const result=await illustrate(env,w,"commons-first",{en:a});const en=result.en;
   assert.deepEqual(en.images!.map(p=>p.id),["commons-1001","commons-1002"]);assert.equal(calls.image,0);assert.equal(calls.plan,2);assert.equal(calls.review,2);
   assert.ok(en.content_md.includes("/ Wikimedia Commons, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0)"));
-  assert.ok(en.images!.every(p=>p.url.startsWith("https://agkkvtfwqmzgbrqhvohs.supabase.co/storage/v1/object/public/workboard-media/commons/")));
+  assert.ok(en.images!.every(p=>p.url.startsWith("https://dhdjuldbdzbeddsggroh.supabase.co/storage/v1/object/public/workboard-media/commons/")));
   assert.equal(approvedMedia(en),true);assert.equal(quality(en,w,"en").passed,true);
   // A second run reuses the plan, the candidate list and the reviews: no new paid call.
   await illustrate(env,w,"commons-first",{en:a});assert.equal(calls.plan,2);assert.equal(calls.review,2);
@@ -2527,7 +2533,7 @@ test("generate-first falls back to Commons when the generation ladder for a slot
  const {w,input}=supervisorFixture();w.strategy.required_images=2;const a=input.translations.en;a.images=[];a.content_md=a.content_md.replace(/!\[[^\]]*\]\([^)]+\)\n*(\*[^\n]*\*\n*)?/g,"");
  const brief=await mediaBrief(a,w);const insert=d.sqlite.prepare("INSERT INTO creative_requests(id,site_id,kind,prompt,status,result_json,created_at,updated_at) VALUES(?,?,?,'old','complete',?,'now','now')");
  for(const slot of [0,1])for(const variant of [0,1]){const id=imageRequestId(w.site_id,"spent",3,slot,variant,brief);const review={approved:false,reason:"간판 글자",policy:"korea-topic-photographic-v3",brief_key:brief.key,slot};
-  insert.run(id,w.site_id,"image",JSON.stringify({id,provider:"Gemini",url:"https://agkkvtfwqmzgbrqhvohs.supabase.co/storage/v1/object/public/workboard-media/gemini/x.png",alt:"Seoul Korea",visual_review:review}));
+  insert.run(id,w.site_id,"image",JSON.stringify({id,provider:"Gemini",url:"https://dhdjuldbdzbeddsggroh.supabase.co/storage/v1/object/public/workboard-media/gemini/x.png",alt:"Seoul Korea",visual_review:review}));
   insert.run(`${w.site_id}-spent-visual-v3-${id}-b${brief.key.slice(0,16)}-s${slot}`,w.site_id,"visual_review",JSON.stringify(review));}
  const calls={plan:0,review:0,image:0,commons:0};const before=globalThis.fetch;globalThis.fetch=claudeFirstFetch([commonsPage(2001),commonsPage(2002)],calls) as any;
  try{const result=await illustrate(env,w,"spent",{en:a});assert.deepEqual(result.en.images!.map(p=>p.id),["commons-2001","commons-2002"]);assert.equal(calls.image,0);}finally{globalThis.fetch=before;}

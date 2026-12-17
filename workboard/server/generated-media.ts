@@ -3,6 +3,7 @@ import {ImageCandidatesRejected,recoveryScene,imageFraming,TRANSPORT_TOPIC} from
 import type { Env } from "./env";
 import type { StockPhoto } from "./media";
 import { HttpError } from "./http";
+import { LEGACY_SUPABASE_ORIGIN, supabaseKeyHeaders } from "./db";
 import {
   BudgetWait,
   ProviderWait,
@@ -179,7 +180,7 @@ function ownedUrl(env: Env, url: string) {
     u.protocol !== "https:" ||
     !(
       localStock ||
-      (u.origin === base.origin &&
+      ((u.origin === base.origin || u.origin === LEGACY_SUPABASE_ORIGIN) &&
         u.pathname.startsWith("/storage/v1/object/public/workboard-media/"))
     )
   )
@@ -490,8 +491,7 @@ async function createImage(
     const stored = await fetch(base + "/object/workboard-media/" + path, {
       method: "POST",
       headers: {
-        apikey: String(env.NATIVE_BLOG_SUPABASE_KEY),
-        Authorization: "Bearer " + String(env.NATIVE_BLOG_SUPABASE_KEY),
+        ...supabaseKeyHeaders(String(env.NATIVE_BLOG_SUPABASE_KEY)),
         "Content-Type": image.mimeType,
         "x-upsert": "true",
       },

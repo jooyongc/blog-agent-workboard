@@ -87,7 +87,7 @@ test('blocked legacy draft cannot publish even with an API key',()=>{
 test('native adapters never cross schemas or expose public posts by default',()=>{
   for(const site of ['koreabylocal','koreadecode']) {
     const f=fixture(site,['en']);const original=process.cwd();
-    try {process.chdir(f.base);const bundle=buildBundle(site,'test-post');assert.equal(bundle.posts.length,1);assert.equal(bundle.posts[0].payload.status,'draft');assert.equal(f.cfg.bridge.schema,site==='koreabylocal'?'koreabylocal':'public');assert.equal(f.cfg.bridge.table,site==='koreabylocal'?'blog_posts':'posts');}
+    try {process.chdir(f.base);const bundle=buildBundle(site,'test-post');assert.equal(bundle.posts.length,1);assert.equal(bundle.posts[0].payload.status,'draft');assert.equal(f.cfg.bridge.schema,site);assert.equal(f.cfg.bridge.table,site==='koreabylocal'?'blog_posts':'posts');}
     finally {process.chdir(original);}
   }
 });
@@ -95,7 +95,7 @@ test('failed delivery is not retried blindly',()=>{
   const f=fixture('koreabylocal',['en']);fs.writeFileSync(path.join(f.dir,'approval.json'),JSON.stringify({hash:reviewHash(f.dir)}));
   const log=path.join(f.base,'requests.jsonl');const mock=path.join(f.base,'mock.mjs');
   fs.writeFileSync(mock,`import fs from 'node:fs';globalThis.fetch=async(url,opts={})=>{fs.appendFileSync(${JSON.stringify(log)},(opts.method??'GET')+'\\n');return new Response(opts.method==='POST'?'server error':'[]',{status:opts.method==='POST'?503:200});};`);
-  const env={SUPABASE_SERVICE_ROLE_KEY:'mock',BRIDGE_SUPABASE_URL:'https://agkkvtfwqmzgbrqhvohs.supabase.co',NODE_OPTIONS:`--import=${mock}`};
+  const env={SUPABASE_SERVICE_ROLE_KEY:'mock',BRIDGE_SUPABASE_URL:'https://dhdjuldbdzbeddsggroh.supabase.co',NODE_OPTIONS:`--import=${mock}`};
   assert.notEqual(run('bridge.ts',['test-post','--site=koreabylocal','--send'],f.base,env).status,0);
   assert.notEqual(run('bridge.ts',['test-post','--site=koreabylocal','--send'],f.base,env).status,0);
   assert.equal(fs.readFileSync(log,'utf8').split('\n').filter(x=>x==='POST').length,1);
@@ -104,7 +104,7 @@ test('delivery replay does not create another remote draft',()=>{
   const f=fixture('koreabylocal',['en']);fs.writeFileSync(path.join(f.dir,'approval.json'),JSON.stringify({hash:reviewHash(f.dir)}));
   const log=path.join(f.base,'requests.jsonl');const mock=path.join(f.base,'mock.mjs');
   fs.writeFileSync(mock,`import fs from 'node:fs';globalThis.fetch=async(url,opts={})=>{fs.appendFileSync(${JSON.stringify(log)},(opts.method??'GET')+'\\n');return new Response(opts.method==='POST'?'[{"id":1,"slug":"test-post","status":"draft"}]':'[]',{status:opts.method==='POST'?201:200});};`);
-  const env={SUPABASE_SERVICE_ROLE_KEY:'mock',BRIDGE_SUPABASE_URL:'https://agkkvtfwqmzgbrqhvohs.supabase.co',NODE_OPTIONS:`--import=${mock}`};
+  const env={SUPABASE_SERVICE_ROLE_KEY:'mock',BRIDGE_SUPABASE_URL:'https://dhdjuldbdzbeddsggroh.supabase.co',NODE_OPTIONS:`--import=${mock}`};
   assert.equal(run('bridge.ts',['test-post','--site=koreabylocal','--send'],f.base,env).status,0);
   assert.equal(run('bridge.ts',['test-post','--site=koreabylocal','--send'],f.base,env).status,0);
   assert.equal(fs.readFileSync(log,'utf8').split('\n').filter(x=>x==='POST').length,1);

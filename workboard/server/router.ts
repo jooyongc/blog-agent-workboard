@@ -1,5 +1,5 @@
 import {controlRoom} from "./control-room";
-import {withDatabase} from "./db";
+import {withDatabase,supabaseKeyHeaders} from "./db";
 import {planOperatorMediaRound,OPERATOR_MEDIA_ROUNDS} from "./media-recovery";
 import {applyModelSettings,modelCatalog,saveModels} from "./model-settings";
 import {saveMediaSettings,mediaSettings} from "./media-settings";
@@ -198,8 +198,7 @@ export async function onRequest({
       const response = await fetch(base + "/object/workboard-media/" + path, {
         method: "POST",
         headers: {
-          apikey: String(env.NATIVE_BLOG_SUPABASE_KEY),
-          Authorization: "Bearer " + String(env.NATIVE_BLOG_SUPABASE_KEY),
+          ...supabaseKeyHeaders(String(env.NATIVE_BLOG_SUPABASE_KEY)),
           "Content-Type": file.type,
         },
         body: await file.arrayBuffer(),

@@ -1,5 +1,6 @@
 import type { Env } from "./env";
 import { HttpError } from "./http";
+import { supabaseKeyHeaders } from "./db";
 export class PendingMedia extends Error {}
 export function fireflyReady(env: Env) {
   return !!(
@@ -187,8 +188,7 @@ async function storeGenerated(env: Env, id: string, kind: string, url: string) {
   const uploaded = await fetch(base + "/object/workboard-media/" + path, {
     method: "POST",
     headers: {
-      apikey: String(env.NATIVE_BLOG_SUPABASE_KEY),
-      Authorization: "Bearer " + String(env.NATIVE_BLOG_SUPABASE_KEY),
+      ...supabaseKeyHeaders(String(env.NATIVE_BLOG_SUPABASE_KEY)),
       "Content-Type": mime,
       "x-upsert": "true",
     },

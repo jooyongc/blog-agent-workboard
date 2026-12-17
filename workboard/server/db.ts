@@ -52,6 +52,15 @@ export function inlineParams(sql: string, params: unknown[]): string {
   return out;
 }
 const READ = /^\s*(select|with)\b/i;
+/**
+ * Auth headers for a Supabase key. A new sb_secret_/sb_publishable_ key goes in
+ * apikey only (the gateway rejects it as a bearer); a legacy JWT key is also the bearer.
+ */
+export function supabaseKeyHeaders(key: string): Record<string, string> {
+  return { apikey: key, ...(key.startsWith("sb_") ? {} : { Authorization: "Bearer " + key }) };
+}
+/** Storage origin of the Supabase project before the 2026-12 Seoul move; older rows still link to it. */
+export const LEGACY_SUPABASE_ORIGIN = "https://agkkvtfwqmzgbrqhvohs.supabase.co";
 export function supabaseDatabase(url: string, key: string, call: Call = (u, i) => fetch(u, i)): D1Database {
   const endpoint = url.replace(/\/$/, "") + "/rest/v1/rpc/blogwb_exec";
   async function execute(sql: string, params: unknown[]): Promise<Result> {
@@ -63,12 +72,7 @@ export function supabaseDatabase(url: string, key: string, call: Call = (u, i) =
       try {
         response = await call(endpoint, {
           method: "POST",
-          // A new sb_secret_ key goes in apikey only; a legacy service_role JWT is also the bearer.
-          headers: {
-            apikey: key,
-            ...(key.startsWith("sb_") ? {} : { Authorization: "Bearer " + key }),
-            "Content-Type": "application/json",
-          },
+          headers: { ...supabaseKeyHeaders(key), "Content-Type": "application/json" },
           body,
           signal: AbortSignal.timeout(25000),
         });

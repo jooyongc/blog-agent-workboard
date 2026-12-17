@@ -11,6 +11,7 @@ import type { Workspace, Post, DraftInput, Article } from "../shared/types";
 import type { Env } from "./env";
 import { HttpError, remote, validSlug } from "./http";
 import { bloggerToken } from "./publication";
+import { supabaseKeyHeaders } from "./db";
 function esc(s: string) {
   return s.replace(
     /[&<>"']/g,
@@ -32,7 +33,7 @@ export function renderMarkdown(md: string) {
     const label = this.parser.parseInline(tokens);
     if (
       label.startsWith("Video: ") &&
-      /^https:\/\/(?:agkkvtfwqmzgbrqhvohs\.supabase\.co\/storage\/v1\/object\/public\/workboard-media\/|blog-agent-workboard\.pages\.dev\/stock\/)[^\s]+\.(?:mov|mp4)$/.test(
+      /^https:\/\/(?:(?:dhdjuldbdzbeddsggroh|agkkvtfwqmzgbrqhvohs)\.supabase\.co\/storage\/v1\/object\/public\/workboard-media\/|blog-agent-workboard\.pages\.dev\/stock\/)[^\s]+\.(?:mov|mp4)$/.test(
         href,
       )
     )
@@ -59,8 +60,7 @@ export function connection(w: Workspace, env: Env) {
     url: url.origin,
     table: c.table!,
     headers: {
-      apikey: key,
-      Authorization: `Bearer ${key}`,
+      ...supabaseKeyHeaders(key),
       "Accept-Profile": c.schema!,
       "Content-Profile": c.schema!,
       "Content-Type": "application/json",

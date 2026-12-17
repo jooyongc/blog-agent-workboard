@@ -1,4 +1,5 @@
 import type { Env } from "./env";
+import { supabaseKeyHeaders } from "./db";
 export async function importLicensedMedia(env: Env) {
   const job = await env.WORKBOARD_DB.prepare(
     "SELECT * FROM media_imports WHERE status='ready' ORDER BY created_at LIMIT 1",
@@ -55,8 +56,7 @@ export async function importLicensedMedia(env: Env) {
       {
         method: "POST",
         headers: {
-          apikey: String(env.NATIVE_BLOG_SUPABASE_KEY),
-          Authorization: "Bearer " + String(env.NATIVE_BLOG_SUPABASE_KEY),
+          ...supabaseKeyHeaders(String(env.NATIVE_BLOG_SUPABASE_KEY)),
           "Content-Type": mime,
           "x-upsert": "true",
         },
