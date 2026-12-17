@@ -31,7 +31,7 @@
     "adapter": "supabase",
     "url_env": "BRIDGE_SUPABASE_URL",
     "key_env": "SUPABASE_SERVICE_ROLE_KEY",
-    "schema": "public",
+    "schema": "koreadecode",
     "table": "posts",
     "languages": [
       "en"

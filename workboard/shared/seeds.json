@@ -1111,7 +1111,7 @@
     "connection": {
       "url_env": "NATIVE_BLOG_SUPABASE_URL",
       "key_env": "NATIVE_BLOG_SUPABASE_KEY",
-      "schema": "public",
+      "schema": "koreadecode",
       "table": "posts",
       "template": "koreadecode"
     },
